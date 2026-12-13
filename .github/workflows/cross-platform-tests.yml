@@ -48,3 +48,31 @@ jobs:
         run: |
           python -m pip install .
           sigo --help
+          sigo-produce --help
+
+  browser:
+    name: Optional sandboxed browser render
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install local rendering tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          python -m pip install opencv-python-headless==5.1.0.95
+          npm install --prefix "$RUNNER_TEMP/js" --no-audit --no-fund --ignore-scripts hyperframes@0.10.41 gsap@3.15.1 @remotion/cli@4.0.549 remotion@4.0.549 react@19.3.1 react-dom@19.3.1
+      - name: Verify animated output using installed Chrome
+        run: |
+          export SIGO_BROWSER="$(command -v google-chrome)"
+          export SIGO_JS="$RUNNER_TEMP/js"
+          export PATH="$SIGO_JS/node_modules/.bin:$PATH"
+          SIGO_BROWSER_TEST=1 python -m unittest -v test_release.BrowserIntegration

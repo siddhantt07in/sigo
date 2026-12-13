@@ -1,5 +1,6 @@
 """Frame-based editing and interchange. The project frame rate is an integer."""
 import math
+from fractions import Fraction
 from pathlib import Path
 import subprocess
 
@@ -101,6 +102,8 @@ def otio(out, clips, fps=24):
 
 def inspect(out, source, **requirements):
     import json
+    if "fps" in requirements:
+        requirements["fps"] = Fraction(str(requirements["fps"]))
     report = review(source)
     report["requirements"] = check_requirements(report, **requirements)
     out.write_text(json.dumps(report, indent=2), encoding="utf-8")

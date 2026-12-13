@@ -42,7 +42,7 @@ def produce(steps, plugins=None):
         with TemporaryDirectory(dir=path.parent) as tmp:
             staged = Path(tmp) / path.name
             passed = adapter(staged, **options)
-            if not staged.is_file() or not staged.stat().st_size:
+            if staged.is_symlink() or not staged.is_file() or not staged.stat().st_size:
                 raise ValueError(f"No data produced for {path}")
             # Publish only complete files, without replacing a concurrent writer.
             path.hardlink_to(staged)

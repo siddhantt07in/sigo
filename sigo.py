@@ -28,7 +28,7 @@ def first_stream(streams, kind):
 
 def probe_media(target):
     probe = subprocess.run(
-        ["ffprobe", "-v", "error", "-show_entries",
+        ["ffprobe", "-v", "error", "-protocol_whitelist", "file", "-show_entries",
          "format=duration:stream=codec_type,codec_name,width,height,avg_frame_rate,"
          "pix_fmt,color_space,color_transfer,color_primaries,sample_rate,channels,"
          "channel_layout:stream_disposition=attached_pic",
@@ -54,7 +54,7 @@ def review(path):
     has_audio = bool(first_stream(result["streams"], "audio"))
     command = [
         "ffmpeg", "-nostdin", "-hide_banner", "-nostats", "-v", "info" if has_audio else "error",
-        "-xerror", "-abort_on", "empty_output_stream", "-i", target,
+        "-xerror", "-abort_on", "empty_output_stream", "-protocol_whitelist", "file", "-i", target,
         "-map", "0:V", "-map", "0:a?",
     ]
     if has_audio:
