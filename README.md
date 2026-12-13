@@ -2,19 +2,46 @@
 
 **Precision in every frame.**
 
-SIGO is a developing local command-line toolkit for technical video validation. It is intended for independent creators who want to inspect exported media without accounts, API keys or paid cloud services.
+SIGO is a small, local command-line toolkit for technical video validation. No account, API key or paid cloud service is required.
 
-## Initial release candidate
+## Features
 
-- Inspect stream metadata and duration with ffprobe.
+- Inspect video stream metadata and duration using ffprobe.
 - Check video and audio decoding with FFmpeg.
-- Report integrated audio loudness and peak levels for the first audio stream.
-- Return a machine-readable JSON report.
+- Measure integrated audio loudness (LUFS) and peak level (dBFS) for the first audio stream.
+- Return a JSON report.
 
-## Development status
+## Requirements and installation
 
-The v0.1.0 candidate passed 8 unit tests and 2 synthetic-media integration tests in a Linux environment on 2026-12-13. Windows and macOS are not yet qualified.
+Python 3.10+ and FFmpeg/ffprobe on PATH. FFmpeg is installed separately, not bundled.
 
-Source publication and open-source licensing are pending confirmation of distribution rights. This repository does not yet contain an installable release. Technical checks are not a measure of creative quality.
+```sh
+git clone https://github.com/siddhantt07in/sigo.git
+cd sigo
+python -m pip install .
+sigo path/to/video.mp4
+```
 
-General feature suggestions are welcome via GitHub Issues. Do not submit private media or credentials.
+Alternatively, run `python sigo.py path/to/video.mp4` directly. Install from this repository; no PyPI publication is claimed.
+
+## Tests
+
+```sh
+python -m unittest discover -v
+```
+
+Eight unit tests and two integration tests passed locally on Linux on December 13, 2026. Integration tests use small temporary synthetic fixtures and require H.264 and AAC encoders. Windows and macOS have not yet been qualified.
+
+## Limitations
+
+Technical checks do not measure visual quality, editing, lip sync or subjective sound quality. Long files may exceed the decode timeout. Process trusted local media with a maintained FFmpeg build. Do not run as administrator or as a public upload service.
+
+## Contributions
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md). Feedback and reproducible bug reports are welcome.
+
+## License
+
+MIT — see [LICENSE](LICENSE).
+
+Version: 0.1.0 (initial public source). No community adoption or external contribution metrics are claimed.
