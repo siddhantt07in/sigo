@@ -61,3 +61,39 @@ class BrowserIntegration(unittest.TestCase):
                     self.assertGreater(cv2.absdiff(first, video.read()[1]).mean(), 0.1)
                 finally:
                     video.release()
+
+
+@unittest.skipUnless(os.environ.get("SIGO_MEDIA_TEST") == "1", "Optional local media stack")
+class MediaIntegration(unittest.TestCase):
+    def test_local_media(self):
+        import json
+        import opentimelineio as ot
+        from sigo_production import produce
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            jobs = []
+
+            def add(action, filename, **options):
+                out = root / filename
+                jobs.append(dict(action=action, output=out, options=options))
+                return out
+
+            rings = add("blender", "rings.mp4", script="examples/orbit.py")
+            slate = add("slate", "slate.mp4", frames=72, color="ffffff")
+            audio = add("piper", "test.wav", model=os.environ["SIGO_VOICE"],
+                        text="Welcome to the video production studio.")
+            srt = add("whisper", "speech.srt", model=os.environ["SIGO_WHISPER"],
+                      source=audio, language="en")
+            clips = [dict(source=rings, frames=24), dict(source=slate, frames=72)]
+            timeline = add("otio", "timeline.otio", clips=clips)
+            movie = add("edit", "movie.mp4", clips=clips, narration=audio, subtitles=srt, gain_db=-5)
+            cuts = add("scenes", "cuts.json", source=movie)
+            samples = add("opencv", "samples.json", source=movie)
+            report = add("inspect", "report.json", source=movie, fps="24/1", require_audio=True)
+            self.assertTrue(produce(jobs))
+            self.assertIn("video", srt.read_text().lower())
+            self.assertEqual(ot.adapters.read_from_file(str(timeline)).duration().to_frames(), 96)
+            self.assertEqual(json.loads(cuts.read_text()), [[0, 24], [24, 96]])
+            self.assertEqual(len(json.loads(samples.read_text())), 4)
+            self.assertIn("mov_text", [s["codec_name"] for s in json.loads(report.read_text())["streams"]])

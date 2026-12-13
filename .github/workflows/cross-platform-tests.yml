@@ -2,6 +2,11 @@ name: Cross-platform tests
 
 on:
   workflow_dispatch:
+    inputs:
+      production:
+        description: "Run optional local rendering evaluation (confirm free license eligibility)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -51,7 +56,8 @@ jobs:
           sigo-produce --help
 
   browser:
-    name: Optional sandboxed browser render
+    if: inputs.production
+    name: Optional production integration (Linux)
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
@@ -67,8 +73,8 @@ jobs:
       - name: Install local rendering tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y ffmpeg
-          python -m pip install opencv-python-headless==5.1.0.95
+          sudo apt-get install -y ffmpeg blender
+          python -m pip install ".[analysis,timeline,captions]" piper-tts==1.9.1
           npm install --prefix "$RUNNER_TEMP/js" --no-audit --no-fund --ignore-scripts hyperframes@0.10.41 gsap@3.15.1 @remotion/cli@4.0.549 remotion@4.0.549 react@19.3.1 react-dom@19.3.1
       - name: Verify animated output using installed Chrome
         run: |
@@ -76,3 +82,21 @@ jobs:
           export SIGO_JS="$RUNNER_TEMP/js"
           export PATH="$SIGO_JS/node_modules/.bin:$PATH"
           SIGO_BROWSER_TEST=1 python -m unittest -v test_release.BrowserIntegration
+      - name: Fetch and verify example models
+        run: |
+          mkdir -p "$RUNNER_TEMP/models/tiny"
+          cd "$RUNNER_TEMP/models"
+          for f in en_US-ljspeech-medium.onnx{,.json}; do
+            curl -fsSL --retry 3 "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/ljspeech/medium/$f" -o "$f"
+          done
+          for f in config.json model.bin tokenizer.json vocabulary.txt; do
+            curl -fsSL --retry 3 "https://huggingface.co/Systran/faster-whisper-tiny.en/resolve/main/$f" -o "tiny/$f"
+          done
+          sha256sum -c "$GITHUB_WORKSPACE/examples/models.sha256"
+      - name: Verify the complete showcase
+        run: |
+          export SIGO_JS="$RUNNER_TEMP/js" SIGO_BROWSER="$(command -v google-chrome)"
+          export SIGO_VOICE="$RUNNER_TEMP/models/en_US-ljspeech-medium.onnx"
+          export SIGO_WHISPER="$RUNNER_TEMP/models/tiny"
+          export PATH="$SIGO_JS/node_modules/.bin:$PATH"
+          SIGO_MEDIA_TEST=1 SIGO_FULL_TEST=1 python -m unittest -v test_release.MediaIntegration test_production.ProductionIntegration

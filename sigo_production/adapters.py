@@ -58,7 +58,7 @@ def whisper(out, source, model, language=None):
 def scenes(out, source):
     from scenedetect import ContentDetector, detect
     cuts = detect(str(Path(source).resolve(strict=True)), ContentDetector(), start_in_scene=True)
-    out.write_text(json.dumps([[a.get_frames(), b.get_frames()] for a, b in cuts]),
+    out.write_text(json.dumps([[a.frame_num, b.frame_num] for a, b in cuts]),
                    encoding="utf-8")
 
 

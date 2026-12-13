@@ -70,11 +70,22 @@ python -m examples.showcase build/demo
 SIGO_FULL_TEST=1 python -m unittest discover -v
 ```
 
-Before rendering, put the linked Piper voice and its adjacent .onnx.json config in the indicated folder. Place config.json, model.bin, tokenizer.json and vocabulary.txt from the linked tiny.en repository in the tiny directory. No model download occurs in the adapters. Point SIGO_BROWSER at the installed browser. The showcase copies the installed GSAP runtime into a temporary project for rendering. The output directory must be new. No payment credentials or hosted services are needed. External programs can still contact their vendors or load network assets. On the restricted Linux test host HyperFrames reported falling back to unsandboxed Chrome. Use only reviewed local projects.
+Before rendering, put the linked Piper voice and its adjacent .onnx.json config in the indicated folder. Place config.json, model.bin, tokenizer.json and vocabulary.txt from the linked tiny.en repository in the tiny directory. No model download occurs in the adapters. Point SIGO_BROWSER at the installed browser. The showcase copies the installed GSAP runtime into a temporary project for rendering. The output directory must be new. No payment credentials or hosted services are needed. External programs can still contact their vendors or load network assets. Use only reviewed local projects.
 
-The commands above use POSIX shell syntax. On PowerShell, activate the Windows venv, set variables via `$env:NAME = "value"`, use a semicolon between PATH entries and set SIGO_FULL_TEST to 1 before running unittest. On macOS use the actual executable inside the browser application bundle. The existing manual workflow covers the base suite on Linux, macOS and Windows. Only Linux was executed for this change. Optional renderer and model availability varies by platform.
+### Supported environments and verification
+
+The commands above use POSIX syntax. The manual workflow runs the core suite and both installed CLI help commands on Linux, Windows and macOS. For Windows use a Python virtual environment and NTFS. The browser adapter requires a POSIX launcher and is unsupported on Windows. For macOS specify the binary inside the browser application bundle. Optional macOS renders remain unqualified.
+
+Use a maintained Chromium or Chrome binary with normal sandbox settings. The launcher first requests a blank document, uses temporary profiles, forwards a small allowlist of renderer arguments and forces HyperFrames sandbox enforcement. No fallback to a less protected browser is allowed. Restricted containers where Chrome cannot start with its normal sandbox, including the original Cloud workspace, cannot render these browser projects. Use a supported host. The browser sandbox does not make untrusted project code safe.
+
+- Default `python -m unittest discover -v` skips opt-in tests. FFmpeg and ffprobe must be present for media fixtures.
+- `SIGO_BROWSER_TEST=1 python -m unittest test_release.BrowserIntegration` verifies both JS animations with real frame differences on a supported host.
+- `SIGO_MEDIA_TEST=1 python -m unittest test_release.MediaIntegration` exercises Blender, narration, transcription, timeline interchange and analysis without a browser.
+- `SIGO_FULL_TEST=1 python -m unittest test_production.ProductionIntegration` regenerates all assets together. Run from the repository root with the configured variables above.
 
 ## Upstream research
 
 - [OpenTimelineIO #2107](https://github.com/AcademySoftwareFoundation/OpenTimelineIO/issues/2107) reproduced on 0.18.1. Both 10 and 50 microseconds formatted as `00:00:00e-05` using RationalTime(seconds, 1). Offer focused formatting and round-trip regression tests after confirming current status. [Policy](https://github.com/AcademySoftwareFoundation/OpenTimelineIO/blob/main/CONTRIBUTING.md) asks for prior coordination, focused tests and a CLA.
 - [PySceneDetect #640](https://github.com/Breakthrough/PySceneDetect/issues/640) tracks Python 3.14 OTIO release testing. Check wheel availability on each target before proposing a matrix change. [Policy](https://github.com/Breakthrough/PySceneDetect/blob/main/CONTRIBUTING.md) requires advance discussion, human ownership and disclosure of substantial AI assistance. No upstream submissions were made.
+
+The optional production checkbox in the manual workflow requires confirmation of free license eligibility. It downloads test models, verifies them against `examples/models.sha256`, and runs the three opt-in cases on Linux.

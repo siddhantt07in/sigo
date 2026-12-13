@@ -30,7 +30,6 @@ Python 3.10+ and FFmpeg/ffprobe on PATH with the ebur128 true-peak filter and em
 ```sh
 git clone https://github.com/siddhantt07in/sigo.git
 cd sigo
-git switch development/production
 python -m pip install .
 sigo path/to/video.mp4
 ```
@@ -69,7 +68,7 @@ See [development notes](DEVELOPMENT.md) for comparisons, upstream opportunities 
 python -m unittest discover -v
 ```
 
-Integration tests use small temporary synthetic fixtures and require H.264, MJPEG and AAC encoders. Windows and macOS have not yet been qualified.
+Integration tests use small temporary synthetic fixtures and require H.264, MJPEG and AAC encoders. Core tests run on Linux, Windows and macOS in the manual workflow. Optional production checks have separate requirements in the production guide.
 
 ## Limitations
 
@@ -83,4 +82,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md). Feedback 
 
 MIT — see [LICENSE](LICENSE).
 
-The framework is unreleased and builds on 0.2.0. No community adoption or external contribution metrics are claimed.
+Package version 0.3.0. No community adoption or external contribution metrics are claimed.
