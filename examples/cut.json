@@ -1,0 +1,9 @@
+[
+  {"action":"slate","output":"build/blue.mp4","options":{"frames":36,"color":"101c30"}},
+  {"action":"slate","output":"build/mint.mp4","options":{"frames":36,"color":"67eac8"}},
+  {"action":"edit","output":"build/cut.mp4","options":{"clips":[
+    {"source":"build/blue.mp4","start":6,"frames":24},
+    {"source":"build/mint.mp4","frames":30}
+  ]}},
+  {"action":"inspect","output":"build/review.json","options":{"source":"build/cut.mp4","width":640,"fps":24,"video_codec":"h264"}}
+]

@@ -1,0 +1,123 @@
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+import unittest
+
+from sigo_production import produce
+from sigo_production.adapters import timestamp
+from sigo_production.media import size, timeline
+
+
+class Workspace(unittest.TestCase):
+    def setUp(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+
+    def step(self, action, name, **options):
+        return dict(action=action, output=str(self.root / name), options=options)
+
+
+class PipelineTests(Workspace):
+    def test_extension_and_gate(self):
+        def gate(out, content):
+            out.write_text(content)
+            return False
+
+        self.assertFalse(produce([self.step("gate", "report", content="failed"),
+                                  self.step("gate", "later")], {"gate": gate}))
+        self.assertEqual((self.root / "report").read_text(), "failed")
+        self.assertFalse((self.root / "later").exists())
+
+    def test_plugin_failure_discards_partial_file(self):
+        def broken(out):
+            out.write_text("partial")
+            raise ValueError("failed")
+        with self.assertRaisesRegex(ValueError, "failed"):
+            produce([self.step("broken", "result")], {"broken": broken})
+        self.assertFalse(list(self.root.iterdir()))
+
+    def test_existing_and_duplicate_outputs(self):
+        step = self.step("slate", "result")
+        with self.assertRaises(FileExistsError):
+            produce([step, step])
+        path = self.root / "result"
+        path.write_text("original")
+        with self.assertRaises(FileExistsError):
+            produce([step])
+        self.assertEqual(path.read_text(), "original")
+
+    def test_invalid_jobs(self):
+        for job in ([], [self.step("unknown", "x")]):
+            with self.assertRaises(ValueError):
+                produce(job)
+        with self.assertRaises(ValueError):
+            produce([self.step("slate", "x")], {"slate": print})
+
+    def test_timing(self):
+        self.assertEqual(timestamp(59.9999), "00:01:00,000")
+        self.assertEqual(timestamp(3600.001), "01:00:00,001")
+        for frames in (0, -1, True, 1.5):
+            with self.assertRaises(ValueError):
+                list(timeline([dict(source=__file__, frames=frames)], 24))
+        with self.assertRaises(ValueError):
+            size(641, 360)
+
+
+@unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg required")
+class ExportTests(Workspace):
+    def test_cut_and_delivery(self):
+        job = self.root / "job.json"
+        steps = json.loads(Path(__file__).with_name("examples").joinpath("cut.json").read_text())
+        steps[-1]["options"]["width"] = 1280
+        job.write_text(json.dumps(steps))
+        cli = [sys.executable, str(Path(__file__).resolve().with_name("sigo.py"))]
+        env = dict(os.environ, PYTHONPATH=str(Path(__file__).resolve().parent))
+        result = subprocess.run([sys.executable, "-m", "sigo_production", job],
+                                env=env, cwd=self.root, timeout=60)
+        self.assertEqual(result.returncode, 1)
+        report = json.loads((self.root / "build/review.json").read_text())
+        self.assertFalse(report["requirements"]["checks"]["width"])
+        self.assertAlmostEqual(float(report["format"]["duration"]), 2.25, places=2)
+        subprocess.run(cli + ["build/cut.mp4", "--width", "640", "--fps", "24"],
+                       cwd=self.root, check=True, capture_output=True, timeout=30)
+
+    def test_short_source(self):
+        source = self.root / "short.mp4"
+        with self.assertRaisesRegex(ValueError, "frame count"):
+            produce([self.step("slate", source, frames=3),
+                     self.step("edit", "bad.mp4", clips=[dict(source=source, frames=10)])])
+        self.assertFalse((self.root / "bad.mp4").exists())
+
+
+@unittest.skipUnless(os.getenv("SIGO_FULL_TEST") == "1", "Requires all local integrations")
+class ProductionIntegration(Workspace):
+    def test_showcase(self):
+        import cv2
+        import opentimelineio as ot
+        from examples.showcase import showcase
+
+        folder = self.root / "showcase"
+        self.assertTrue(showcase(folder))
+        for name, frames in (("intro", 48), ("rings", 24), ("title", 48), ("showcase", 144)):
+            video = cv2.VideoCapture(str(folder / f"{name}.mp4"))
+            try:
+                self.assertEqual(video.get(cv2.CAP_PROP_FRAME_COUNT), frames)
+                first = video.read()[1]
+                video.set(cv2.CAP_PROP_POS_FRAMES, 15)
+                self.assertGreater(cv2.absdiff(first, video.read()[1]).mean(), 0.1)
+            finally:
+                video.release()
+        project = ot.adapters.read_from_file(str(folder / "picture.otio"))
+        self.assertEqual(project.duration().to_frames(), 144)
+        self.assertEqual(len(project.tracks[0]), 4)
+        report = json.loads((folder / "delivery.json").read_text())
+        self.assertIn("mov_text", [s["codec_name"] for s in report["streams"]])
+        self.assertIn("video", (folder / "voice.srt").read_text().lower())
+        self.assertEqual(len(json.loads((folder / "samples.json").read_text())), 12)
+        cuts = json.loads((folder / "cuts.json").read_text())
+        self.assertEqual([cuts[0][0], cuts[-1][1]], [0, 144])

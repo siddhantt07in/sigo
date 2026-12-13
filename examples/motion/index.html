@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>SIGO / Orbit</title>
+<style>
+body { margin:0; background:#101c30; color:#e4f7ff; font:700 64px sans-serif }
+main { width:640px; height:360px; position:relative; overflow:hidden }
+#orbit { position:absolute; width:250px; height:250px; border:2px solid #418386;
+  border-radius:50%; top:53px; right:38px }
+#orbit:before { content:""; display:block; width:42px; height:42px;
+  background:#67eac8; border-radius:50%; margin:14px }
+#title { position:absolute; top:131px; left:54px; letter-spacing:6px }
+small { display:block; font-size:14px; letter-spacing:4px; color:#67eac8 }
+</style></head><body>
+<main data-composition-id="orbit" data-start="0" data-duration="2" data-width="640" data-height="360">
+  <div id="orbit"></div><div id="title"><small>01 / MOTION</small>SIGO</div>
+</main>
+<script src="gsap.min.js"></script>
+<script>
+const motion = gsap.timeline({paused:true});
+motion.to("#orbit", {rotation:360, ease:"none", duration:2}, 0)
+      .from("#title", {x:-65, opacity:0, duration:0.8, ease:"power3.out"}, 0);
+window.__timelines = {orbit:motion};
+</script></body></html>

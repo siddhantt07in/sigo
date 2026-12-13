@@ -1,0 +1,107 @@
+"""Frame-based editing and interchange. The project frame rate is an integer."""
+import math
+from pathlib import Path
+import subprocess
+
+from sigo import review, check_requirements
+
+
+def run(*args, text=None, env=None):
+    subprocess.run([str(arg) for arg in args], input=text, encoding="utf-8", env=env,
+                   stdout=subprocess.DEVNULL, check=True, timeout=1800)
+
+
+def encode(out, *args):
+    run("ffmpeg", "-nostdin", "-v", "error", "-xerror", "-n", *args,
+        "-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart", out)
+
+
+def positive(value):
+    if type(value) is not int or value <= 0:
+        raise ValueError("Expected a positive integer")
+    return value
+
+
+def size(width, height):
+    if positive(width) % 2 or positive(height) % 2:
+        raise ValueError("Use even dimensions for yuv420p")
+    return f"{width}:{height}"
+
+
+def slate(out, frames, fps=24, width=640, height=360, color="101c30"):
+    """Generate a solid background from a six-digit RGB value."""
+    import re
+    if not re.fullmatch("[0-9a-fA-F]{6}", color):
+        raise ValueError("Expected six RGB hex digits")
+    dims = size(width, height).replace(":", "x")
+    encode(out, "-f", "lavfi", "-i", f"color=c=0x{color}:s={dims}:r={positive(fps)}",
+           "-frames:v", positive(frames))
+
+
+def timeline(clips, fps):
+    positive(fps)
+    if not clips:
+        raise ValueError("Timeline needs at least one clip")
+    for clip in clips:
+        start = clip.get("start", 0)
+        if type(start) is not int or start < 0:
+            raise ValueError("Invalid start frame")
+        yield Path(clip["source"]).resolve(strict=True), start, positive(clip["frames"])
+
+
+def edit(out, clips, fps=24, width=640, height=360, narration=None, subtitles=None,
+         gain_db=0):
+    """Conform to the project clock before applying half-open frame ranges."""
+    dims = size(width, height)
+    args, filters, labels = [], [], []
+    total = 0
+    for i, (source, start, frames) in enumerate(timeline(clips, fps)):
+        args.extend(["-i", source])
+        filters.append(
+            f"[{i}:V:0]fps={fps},trim=start_frame={start}:end_frame={start+frames},"
+            f"setpts=PTS-STARTPTS,scale={dims}:force_original_aspect_ratio=decrease,"
+            f"pad={dims}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p[v{i}]")
+        labels.append(f"[v{i}]")
+        total += frames
+    n = len(labels)
+    filters.append("".join(labels) + f"concat=n={n}:v=1:a=0[cut]")
+    mapping = ["-map", "[cut]"]
+    if type(gain_db) not in (int, float) or not math.isfinite(gain_db):
+        raise ValueError("Expected a finite narration gain in dB")
+    if gain_db and not narration:
+        raise ValueError("Narration gain needs an audio source")
+    if narration:
+        args.extend(["-i", Path(narration).resolve(strict=True)])
+        mapping.extend(["-map", f"{n}:a:0", "-af", f"volume={gain_db}dB,apad", "-c:a", "aac"])
+        n += 1
+    if subtitles:
+        args.extend(["-i", Path(subtitles).resolve(strict=True)])
+        mapping.extend(["-map", f"{n}:s:0", "-c:s", "mov_text"])
+    encode(out, *args, "-filter_complex", ";".join(filters), *mapping,
+           "-t", total / fps, "-r", fps)
+    count = subprocess.check_output([
+        "ffprobe", "-v", "error", "-select_streams", "V:0", "-show_entries",
+        "stream=nb_frames", "-of", "csv=p=0", out], text=True, timeout=30)
+    if int(count) != total:
+        raise ValueError("Rendered frame count differs from timeline. Check source ranges.")
+
+
+def otio(out, clips, fps=24):
+    import opentimelineio as ot
+    track = ot.schema.Track(kind=ot.schema.TrackKind.Video)
+    for source, start, frames in timeline(clips, fps):
+        track.append(ot.schema.Clip(
+            name=source.name, media_reference=ot.schema.ExternalReference(target_url=source.as_uri()),
+            source_range=ot.opentime.range_from_start_end_time(
+                ot.opentime.RationalTime(start, fps), ot.opentime.RationalTime(start + frames, fps))))
+    project = ot.schema.Timeline(name=out.stem)
+    project.tracks.append(track)
+    ot.adapters.write_to_file(project, str(out), adapter_name="otio_json")
+
+
+def inspect(out, source, **requirements):
+    import json
+    report = review(source)
+    report["requirements"] = check_requirements(report, **requirements)
+    out.write_text(json.dumps(report, indent=2), encoding="utf-8")
+    return report["requirements"]["passed"]

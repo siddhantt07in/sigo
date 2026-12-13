@@ -1,8 +1,19 @@
-# SIGO
+# SIGO — Open-Source Video Production Framework
 
 **Precision in every frame.**
 
-SIGO is a small, local command-line toolkit for technical video validation. No account, API key or paid cloud service is required.
+SIGO creates, edits and validates video locally. Use `sigo` to inspect existing files and `sigo-produce` to render a timeline or run a sequence of production steps. The MIT core has no required Python dependencies. No account, API key or paid cloud service is required.
+
+## Produce a first cut
+
+With FFmpeg and ffprobe on PATH, run these commands from the framework checkout in a directory without the example outputs.
+
+```sh
+python -m sigo_production examples/cut.json
+python sigo.py build/cut.mp4 --width 640 --fps 24
+```
+
+This creates two backgrounds, trims and joins 54 frames and writes `build/review.json`. See the [production guide](PRODUCTION.md) for the job format, optional tools, licensing, plugin API and a six-second animated example with narration and subtitles.
 
 ## Features
 
@@ -19,6 +30,7 @@ Python 3.10+ and FFmpeg/ffprobe on PATH with the ebur128 true-peak filter and em
 ```sh
 git clone https://github.com/siddhantt07in/sigo.git
 cd sigo
+git switch development/production
 python -m pip install .
 sigo path/to/video.mp4
 ```
@@ -71,4 +83,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md). Feedback 
 
 MIT — see [LICENSE](LICENSE).
 
-Version: 0.2.0 (public source). No community adoption or external contribution metrics are claimed.
+The framework is unreleased and builds on 0.2.0. No community adoption or external contribution metrics are claimed.

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added the separate sigo-produce CLI, plugin API, frame-based editing, optional render and analysis adapters, and local production examples.
+
 - Decode and measure audio in one pass. Reject cover-only audio, empty mapped outputs and malformed probe data.
 - Report additional stream metadata and optionally check codec names, pixel format, channel count, sample rate, integrated loudness and true peak.
 - Preserve existing JSON keys and exit codes. Add multi-track, album-art and CLI regression coverage.
