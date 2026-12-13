@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sigo"
+version = "0.1.0"
+description = "SIGO: local technical review of video exports using FFmpeg"
+readme = "README.md"
+requires-python = ">=3.10"
+license = {file = "LICENSE"}
+dependencies = []
+
+[project.scripts]
+sigo = "sigo:main"
+
+[tool.setuptools]
+py-modules = ["sigo"]
