@@ -1,0 +1,50 @@
+name: Cross-platform tests
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install FFmpeg (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: Install FFmpeg (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
+            choco install ffmpeg --no-progress -y
+          }
+          if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
+            $env:Path = "$env:ProgramData\chocolatey\bin;$env:Path"
+          }
+      - name: Install FFmpeg (macOS)
+        if: runner.os == 'macOS'
+        run: command -v ffmpeg >/dev/null || brew install ffmpeg
+      - name: Require media tools
+        run: |
+          ffmpeg -version
+          ffprobe -version
+          python -c "import shutil; assert shutil.which('ffmpeg') and shutil.which('ffprobe')"
+      - name: Run tests
+        run: python -m unittest discover -v
+      - name: Install and check CLI
+        run: |
+          python -m pip install .
+          sigo --help
