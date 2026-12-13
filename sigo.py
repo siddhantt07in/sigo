@@ -1,6 +1,8 @@
 """Read an existing export and report technical checks without creating media."""
 import argparse
 import json
+from fractions import Fraction
+import sys
 from pathlib import Path
 import re
 import subprocess
@@ -44,12 +46,64 @@ def review(path):
     return result
 
 
+def check_requirements(report, *, width=None, height=None, fps=None, require_audio=False):
+    """Check the first video stream against explicitly requested requirements."""
+    streams = report.get("streams", [])
+    video = next((s for s in streams if s.get("codec_type") == "video"), {})
+    checks = {}
+    for key, expected in (("width", width), ("height", height)):
+        if expected is not None:
+            checks[key] = video.get(key) == expected
+    if fps is not None:
+        try:
+            checks["fps"] = Fraction(video.get("avg_frame_rate", "")) == fps
+        except (TypeError, ValueError, ZeroDivisionError):
+            checks["fps"] = False
+    if require_audio:
+        checks["audio_present"] = any(s.get("codec_type") == "audio" for s in streams)
+    return {"passed": bool(video) and all(checks.values()), "checks": checks}
+
+
+def positive_int(value):
+    try:
+        result = int(value)
+        if result <= 0:
+            raise ValueError
+        return result
+    except ValueError:
+        raise argparse.ArgumentTypeError("expected a positive integer") from None
+
+
+def positive_fps(value):
+    try:
+        result = Fraction(value)
+        if result <= 0:
+            raise ValueError
+        return result
+    except (ValueError, ZeroDivisionError):
+        raise argparse.ArgumentTypeError("expected a positive frame rate") from None
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("video")
+    parser.add_argument("--width", type=positive_int)
+    parser.add_argument("--height", type=positive_int)
+    parser.add_argument("--fps", type=positive_fps)
+    parser.add_argument("--require-audio", action="store_true")
     args = parser.parse_args()
-    print(json.dumps(review(args.video), indent=2))
+    try:
+        report = review(args.video)
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        print(f"SIGO: {exc}", file=sys.stderr)
+        return 2
+    if any(v is not None for v in (args.width, args.height, args.fps)) or args.require_audio:
+        report["requirements"] = check_requirements(
+            report, width=args.width, height=args.height, fps=args.fps,
+            require_audio=args.require_audio)
+    print(json.dumps(report, indent=2))
+    return 0 if report.get("requirements", {}).get("passed", True) else 1
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
