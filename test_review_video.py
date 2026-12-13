@@ -64,9 +64,9 @@ class ReviewVideoTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory, patch('sigo.subprocess.run') as run:
             target = Path(directory) / 'example.mp4'
             target.touch()
-            run.side_effect = [subprocess.CompletedProcess([], 0, stdout=json.dumps(metadata)), subprocess.CompletedProcess([], 0), subprocess.CompletedProcess([], 0, stderr='Summary:\n I: -16.0 LUFS\n Peak: -2.0 dBFS')]
+            run.side_effect = [subprocess.CompletedProcess([], 0, stdout=json.dumps(metadata)), subprocess.CompletedProcess([], 0, stderr='Summary:\n I: -16.0 LUFS\n Peak: -2.0 dBFS')]
             self.assertEqual(review(target)['audio_levels'], {'integrated_lufs': -16.0, 'peak_dbfs': -2.0})
-            self.assertEqual(run.call_count, 3)
+            self.assertEqual(run.call_count, 2)
 
 
 if __name__ == '__main__':

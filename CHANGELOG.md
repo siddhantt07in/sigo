@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Decode and measure audio in one pass. Reject cover-only audio, empty mapped outputs and malformed probe data.
+- Report additional stream metadata and optionally check codec names, pixel format, channel count, sample rate, integrated loudness and true peak.
+- Preserve existing JSON keys and exit codes. Add multi-track, album-art and CLI regression coverage.
+
 ## 0.2.0 — 2026-12-13
 
 - Added optional export width, height, average frame rate and audio-presence requirements.
