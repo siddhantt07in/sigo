@@ -82,6 +82,10 @@ Integration tests use small temporary synthetic fixtures and require H.264, MJPE
 
 Technical checks do not measure visual quality, editing, lip sync or subjective sound quality. Long files may exceed the decode timeout. Process trusted local media with a maintained FFmpeg build. Do not run as administrator or as a public upload service.
 
+## Vertical short delivery
+
+Use the [vertical delivery workflow](examples/vertical-delivery.md) to check an example 1080 × 1920 H.264/AAC delivery contract. The associated end-to-end test exercises compliant and rejected synthetic exports. These checks do not establish external adoption or subjective quality.
+
 ## Contributions
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md). Feedback and reproducible bug reports are welcome.
@@ -90,4 +94,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md). Feedback 
 
 MIT — see [LICENSE](LICENSE).
 
-Package version 0.3.0. No community adoption or external contribution metrics are claimed.
+Package version 0.3.1. No community adoption or external contribution metrics are claimed.

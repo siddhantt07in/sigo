@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.1 (unreleased)
+
+- Add optional inclusive container-duration bounds and configurable CLI processing timeouts while preserving default behavior and JSON exit codes.
+- Add a reusable vertical video delivery preset and usage guide.
+- Add automated regression coverage for duration validation and end-to-end preset acceptance and rejection using generated MP4 fixtures.
+- Both feature branches passed the existing Linux, macOS and Windows workflows independently. Combined release qualification is pending.
+
+
 ## 0.3.0
 
 - Added the separate sigo-produce CLI, plugin API, frame-based editing, optional render and analysis adapters, and local production examples.
