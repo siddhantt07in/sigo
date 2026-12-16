@@ -58,7 +58,15 @@ sigo export.mp4 --video-codec h264 --pixel-format yuv420p --fps 30000/1001 \
 - Checks select the first video excluding attached pictures and the first audio track in stream order. All mapped video and audio tracks are decoded. Audio-only files with album art are rejected.
 - Audio constraints require audio. Numeric bounds include their endpoints and use FFmpeg's rounded summary. The existing `audio_levels.peak_dbfs` key holds the true peak. Missing or nonfinite readings (including a silent peak) appear as `null` and fail the affected check. Very short or silent tracks may return FFmpeg's loudness floor.
 - For example, a mono file checked with `--channels 2` returns status 1 and includes `"requirements": {"passed": false, "checks": {"channels": false}}`. Without checks, the report omits `requirements`. Processing errors go to stderr.
-- The probe has a 30-second timeout. Decoding and loudness analysis share a single 120-second pass. A successful decode cannot establish that an export contains every intended frame.
+- The probe defaults to a 30-second timeout. Decoding and loudness analysis share a single pass with a 120-second default timeout. Override these limits with `--probe-timeout` and `--decode-timeout` (positive finite seconds). A successful decode cannot establish that an export contains every intended frame.
+
+### Duration and longer exports
+
+```sh
+sigo short.mp4 --min-duration 30 --max-duration 45 --decode-timeout 600
+```
+
+Duration limits are inclusive and use ffprobe's container duration in seconds, not a decoded frame count. Missing or invalid duration fails a requested duration check. The timeout options control processing only and do not add delivery requirements.
 
 See [development notes](DEVELOPMENT.md) for comparisons, upstream opportunities and a reproducible criticality snapshot.
 
