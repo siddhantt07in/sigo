@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "sigo"
-version = "0.3.0"
+version = "0.3.1"
 description = "SIGO: modular local video production and technical validation"
 readme = "README.md"
 requires-python = ">=3.10"
