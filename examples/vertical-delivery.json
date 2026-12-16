@@ -1,0 +1,20 @@
+[
+  {
+    "action": "inspect",
+    "output": "build/vertical-delivery-review.json",
+    "options": {
+      "source": "export.mp4",
+      "width": 1080,
+      "height": 1920,
+      "fps": 30,
+      "video_codec": "h264",
+      "pixel_format": "yuv420p",
+      "audio_codec": "aac",
+      "sample_rate": 48000,
+      "channels": 2,
+      "min_lufs": -16,
+      "max_lufs": -12,
+      "max_true_peak": -1
+    }
+  }
+]
