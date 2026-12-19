@@ -439,7 +439,7 @@ class AutomaticCaptionPlanTests(Workspace):
         self.assertTrue(produce([self.step("script_plan", "plan.json", **options)]))
         steps = json.loads((self.root / "plan.json").read_text())
         self.assertEqual([s["action"] for s in steps], ["whisper", "edit"])
-        self.assertEqual(steps[0]["options"]["source"], str(voice))
+        self.assertEqual(steps[0]["options"]["source"], str(voice.resolve(strict=True)))
         self.assertEqual(steps[1]["options"]["subtitles"], steps[0]["output"])
         self.assertTrue(steps[1]["options"]["burn_subtitles"])
         with self.assertRaises(ValueError):
