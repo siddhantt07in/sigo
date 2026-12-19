@@ -594,3 +594,33 @@ class StyledCaptionIntegration(Workspace):
                 self.assertGreater(sum(rows) / len(rows), 180)
             results[preset] = pixels
         self.assertNotEqual(results["shorts"], results["minimal"])
+
+
+    def test_animation(self):
+        if not supports_subtitle_burn():
+            self.skipTest("FFmpeg subtitles filter required")
+        source = self.root / "black.mp4"
+        captions = self.root / "caption.srt"
+        captions.write_text("1\n00:00:00,000 --> 00:00:01,000\nSIGO\n", encoding="utf-8")
+        self.assertTrue(produce([self.step("slate", source, frames=24, color="000000")]))
+        clips = [dict(source=str(source), frames=24)]
+        for effect in ("pop", "fade"):
+            name = effect + ".mp4"
+            self.assertTrue(produce([self.step("edit", name, clips=clips,
+                subtitles=str(captions), burn_subtitles=True,
+                caption_style="highlight", caption_animation=effect)]))
+            def brightness(t):
+                pixels = subprocess.check_output(["ffmpeg", "-v", "error", "-ss", str(t),
+                    "-i", str(self.root / name), "-frames:v", "1", "-pix_fmt", "gray",
+                    "-f", "rawvideo", "-"], timeout=30)
+                self.assertEqual(len(pixels), 640 * 360)
+                return sum(max(0, p-16) for p in pixels)
+            early, middle, late = map(brightness, (0, 0.5, 0.95))
+            self.assertGreater(middle, 10000)
+            self.assertLess(early, middle * 0.85, (effect, early, middle))
+            if effect == "fade":
+                self.assertLess(late, middle * 0.85)
+        with self.assertRaises(ValueError):
+            produce([self.step("edit", "invalid.mp4", clips=clips,
+                subtitles=str(captions), caption_animation="pop")])
+        self.assertFalse((self.root / "invalid.mp4").exists())
