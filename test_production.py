@@ -172,7 +172,6 @@ class AutoEditorIntegration(Workspace):
 class MoviePyIntegration(Workspace):
     def test_timed_overlay(self):
         from PIL import Image
-        from moviepy import VideoFileClip
         source = self.root / "source.mp4"
         image = self.root / "overlay.png"
         output = self.root / "overlay.mp4"
@@ -184,19 +183,28 @@ class MoviePyIntegration(Workspace):
         self.assertTrue(produce([self.step("moviepy_overlay", output,
                                            source=str(source), image=str(image),
                                            start=0.5, duration=1, x=10, y=10)]))
-        with VideoFileClip(str(output)) as clip:
-            self.assertAlmostEqual(clip.duration, 2, places=1)
-            self.assertIsNotNone(clip.audio)
-            import array
-            def amplitude(path):
-                pcm = subprocess.check_output(["ffmpeg", "-v", "error", "-i", str(path),
-                                               "-vn", "-ac", "1", "-ar", "16000",
-                                               "-f", "s16le", "-"], timeout=30)
-                samples = array.array("h", pcm)
-                return sum(abs(v) for v in samples) / len(samples)
-            original = amplitude(source)
-            self.assertGreater(original, 300)
-            self.assertAlmostEqual(amplitude(output) / original, 1, delta=0.05)
-            self.assertLess(int(clip.get_frame(0.25)[20, 20, 0]), 30)
-            self.assertGreater(int(clip.get_frame(1)[20, 20, 0]), 200)
-            self.assertLess(int(clip.get_frame(1.75)[20, 20, 0]), 30)
+        probe = json.loads(subprocess.check_output([
+            "ffprobe", "-v", "error", "-show_streams", "-show_format", "-of", "json",
+            str(output)], timeout=30))
+        self.assertAlmostEqual(float(probe["format"]["duration"]), 2, places=1)
+        self.assertTrue(any(v["codec_type"] == "audio" for v in probe["streams"]))
+        import array
+        def amplitude(path):
+            pcm = subprocess.check_output(["ffmpeg", "-v", "error", "-i", str(path),
+                                           "-vn", "-ac", "1", "-ar", "16000",
+                                           "-f", "s16le", "-"], timeout=30)
+            samples = array.array("h", pcm)
+            return sum(abs(v) for v in samples) / len(samples)
+        original = amplitude(source)
+        self.assertGreater(original, 300)
+        self.assertAlmostEqual(amplitude(output) / original, 1, delta=0.05)
+        for t, active in ((0.25, False), (1, True), (1.75, False)):
+            pixel = subprocess.check_output([
+                "ffmpeg", "-v", "error", "-ss", str(t), "-i", str(output),
+                "-frames:v", "1", "-vf", "crop=2:2:20:20", "-pix_fmt", "rgb24",
+                "-f", "rawvideo", "-"], timeout=30)
+            self.assertEqual(len(pixel), 12)
+            if active:
+                self.assertGreater(pixel[0], 200)
+            else:
+                self.assertLess(pixel[0], 30)
