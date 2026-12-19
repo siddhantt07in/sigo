@@ -6,7 +6,7 @@ from .media import positive, size
 
 def script_plan(out, scenes, video_output, fps=24, width=1080, height=1920,
                 narration=None, music=None, whisper_model=None, captions_output=None,
-                burn_subtitles=False):
+                burn_subtitles=False, word_level=False):
     """Write a trusted local edit job and retain scene text as planning metadata."""
     positive(fps)
     size(width, height)
@@ -32,6 +32,8 @@ def script_plan(out, scenes, video_output, fps=24, width=1080, height=1920,
             options[key] = str(Path(value).resolve(strict=True))
     if type(burn_subtitles) is not bool:
         raise ValueError("Expected boolean burn_subtitles")
+    if type(word_level) is not bool or (word_level and whisper_model is None):
+        raise ValueError("Word-level captions require a local Whisper model")
     steps = []
     if whisper_model is not None:
         if not narration or not captions_output:
@@ -44,7 +46,7 @@ def script_plan(out, scenes, video_output, fps=24, width=1080, height=1920,
                 or captions.is_symlink() or captions.resolve() == out.resolve()):
             raise ValueError("Expected unused SRT destination")
         steps.append(dict(action="whisper", output=str(captions),
-                          options=dict(source=options["narration"], model=str(model))))
+                          options=dict(source=options["narration"], model=str(model), word_level=word_level)))
         options.update(subtitles=str(captions), burn_subtitles=burn_subtitles)
     elif captions_output is not None or burn_subtitles:
         raise ValueError("Automatic captions require a local Whisper model")

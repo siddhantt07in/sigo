@@ -442,6 +442,9 @@ class AutomaticCaptionPlanTests(Workspace):
         self.assertEqual(steps[0]["options"]["source"], str(voice.resolve(strict=True)))
         self.assertEqual(steps[1]["options"]["subtitles"], steps[0]["output"])
         self.assertTrue(steps[1]["options"]["burn_subtitles"])
+        self.assertFalse(steps[0]["options"]["word_level"])
+        self.assertTrue(produce([self.step("script_plan", "words.json", **dict(options, word_level=True))]))
+        self.assertTrue(json.loads((self.root / "words.json").read_text())[0]["options"]["word_level"])
         with self.assertRaises(ValueError):
             produce([self.step("script_plan", "invalid.json", **dict(options, narration=None))])
         self.assertFalse((self.root / "invalid.json").exists())
@@ -484,3 +487,34 @@ class AutomaticCaptionIntegration(Workspace):
         pixels = subprocess.check_output(["ffmpeg", "-v", "error", "-i", str(final),
             "-vf", "fps=2", "-pix_fmt", "gray", "-f", "rawvideo", "-"], timeout=30)
         self.assertGreater(max(pixels), 150)
+
+
+    def test_word_captions(self):
+        import re
+        from unittest.mock import patch
+        voice = self.root / "words.wav"
+        command = ("Add-Type -AssemblyName System.Speech; "
+                   "$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
+                   "$s.SetOutputToWaveFile($env:SIGO_TEST_WAV); "
+                   "$s.Speak('This is a video production test.'); $s.Dispose()")
+        subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command],
+                       env=dict(os.environ, SIGO_TEST_WAV=str(voice)), check=True, timeout=60)
+        with patch.dict(os.environ, {"HF_HUB_OFFLINE": "1"}):
+            self.assertTrue(produce([self.step("whisper", "words.srt", source=str(voice),
+                model=os.environ["SIGO_WHISPER_MODEL"], language="en", word_level=True)]))
+        blocks = (self.root / "words.srt").read_text(encoding="utf-8").strip().split("\n\n")
+        words = []
+        previous = 0
+        def milliseconds(value):
+            h, m, s, ms = map(int, re.split("[:,]", value))
+            return ((h * 60 + m) * 60 + s) * 1000 + ms
+        for i, block in enumerate(blocks, 1):
+            number, timing, word = block.splitlines()
+            self.assertEqual(int(number), i)
+            start, end = map(milliseconds, timing.split(" --> "))
+            self.assertGreaterEqual(start, previous)
+            self.assertGreater(end, start)
+            previous = start
+            self.assertEqual(len(word.split()), 1)
+            words.append(word.lower())
+        self.assertIn("this is a video production test", " ".join(words))

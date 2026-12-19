@@ -44,15 +44,25 @@ def timestamp(seconds):
     return f"{hours:02}:{minutes:02}:{ms // 1000:02},{ms % 1000:03}"
 
 
-def whisper(out, source, model, language=None):
+def whisper(out, source, model, language=None, word_level=False):
+    if type(word_level) is not bool:
+        raise ValueError("Expected boolean word_level")
     from faster_whisper import WhisperModel
     engine = WhisperModel(str(Path(model).resolve(strict=True)), device="cpu",
                           compute_type="int8", local_files_only=True)
-    segments, _ = engine.transcribe(str(Path(source).resolve(strict=True)), language=language)
+    segments, _ = engine.transcribe(str(Path(source).resolve(strict=True)),
+                                    language=language, word_timestamps=word_level)
+    cues = (word for seg in segments for word in (seg.words or [])) if word_level else segments
     with out.open("w", encoding="utf-8") as stream:
-        for i, seg in enumerate(segments, 1):
-            stream.write(f"{i}\n{timestamp(seg.start)} --> {timestamp(seg.end)}\n"
-                         f"{seg.text.strip()}\n\n")
+        index = 0
+        for cue in cues:
+            text = (cue.word if word_level else cue.text).strip()
+            if word_level and (not text or cue.start is None or cue.end is None
+                               or round(cue.end * 1000) <= round(cue.start * 1000)):
+                continue
+            index += 1
+            stream.write(f"{index}\n{timestamp(cue.start)} --> {timestamp(cue.end)}\n"
+                         f"{text}\n\n")
 
 
 def scenes(out, source, threshold=27.0, min_scene_len=15):
