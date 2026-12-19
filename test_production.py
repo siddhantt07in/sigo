@@ -717,3 +717,35 @@ class StyledCaptionIntegration(Workspace):
             produce([self.step("edit", "invalid.mp4", clips=clips,
                 subtitles=str(captions), caption_animation="pop")])
         self.assertFalse((self.root / "invalid.mp4").exists())
+
+
+@unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg required")
+class IntelligentEditingIntegration(Workspace):
+    def test_selection_and_render(self):
+        import importlib.util
+        if not all(importlib.util.find_spec(m) for m in ("cv2", "scenedetect")):
+            self.skipTest("Optional scene analysis dependencies required")
+        good = self.root / "good.mp4"
+        dark = self.root / "dark.mp4"
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i",
+                        "testsrc2=size=320x180:rate=24:duration=2",
+                        "-pix_fmt", "yuv420p", str(good)], check=True, timeout=30)
+        produce([self.step("slate", dark, frames=48, color="000000")])
+        output = self.root / "selected.mp4"
+        options = dict(sources=[str(dark), str(good)], video_output=str(output),
+                       target_frames=24, width=320, height=180)
+        self.assertTrue(produce([self.step("select_plan", "selection.json", **options)]))
+        plan = json.loads((self.root / "selection.json").read_text())
+        clips = plan[-1]["options"]["clips"]
+        self.assertEqual(sum(c["frames"] for c in clips), 24)
+        self.assertTrue(all(Path(c["source"]) == good.resolve() for c in clips))
+        self.assertTrue(produce(plan))
+        count = subprocess.check_output(["ffprobe", "-v", "error", "-select_streams", "v:0",
+                    "-count_frames", "-show_entries", "stream=nb_read_frames",
+                    "-of", "csv=p=0", str(output)], text=True, timeout=30)
+        self.assertEqual(int(count.strip()), 24)
+        options.update(sources=[str(dark)], video_output=str(self.root / "bad.mp4"))
+        with self.assertRaisesRegex(ValueError, "Insufficient qualified footage"):
+            produce([self.step("select_plan", "bad.json", **options)])
+        self.assertFalse((self.root / "bad.json").exists())
+
