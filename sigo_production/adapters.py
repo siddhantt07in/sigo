@@ -109,13 +109,17 @@ def moviepy_overlay(out, source, image, start=0, duration=1, x=0, y=0, fps=24):
         raise ValueError("Overlay position must be integer pixels")
     if out.suffix.lower() != ".mp4":
         raise ValueError("MoviePy overlay requires MP4 output")
-    with VideoFileClip(str(Path(source).resolve(strict=True))) as base:
+    source = Path(source).resolve(strict=True)
+    with VideoFileClip(str(source), audio=False) as base:
         if start + duration > base.duration:
             raise ValueError("Overlay exceeds source duration")
         with ImageClip(str(Path(image).resolve(strict=True))) as still:
             overlay = still.with_duration(duration).with_start(start).with_position((x, y))
             with CompositeVideoClip([base, overlay], size=base.size,
                                     bg_color=(0, 0, 0)) as composite:
-                composite.write_videofile(str(out), fps=fps, codec="libx264",
-                                          audio_codec="aac", threads=1, logger=None,
-                                          temp_audiofile=str(out.parent / "overlay-audio.m4a"))
+                visual = out.parent / "overlay-visual.mp4"
+                composite.write_videofile(str(visual), fps=fps, codec="libx264",
+                                          audio=False, threads=1, logger=None)
+    run("ffmpeg", "-nostdin", "-v", "error", "-n", "-i", visual, "-i", source,
+        "-map", "0:v:0", "-map", "1:a?", "-c:v", "copy", "-c:a", "aac",
+        "-movflags", "+faststart", out)
