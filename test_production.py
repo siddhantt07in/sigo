@@ -445,6 +445,10 @@ class AutomaticCaptionPlanTests(Workspace):
         style = dict(color="FFFF00", bold=True, alignment=5)
         self.assertTrue(produce([self.step("script_plan", "styled.json", **dict(options, caption_style=style))]))
         self.assertEqual(json.loads((self.root / "styled.json").read_text())[1]["options"]["caption_style"], style)
+        self.assertTrue(produce([self.step("script_plan", "animated.json", **dict(options, caption_animation="pop"))]))
+        self.assertEqual(json.loads((self.root / "animated.json").read_text())[1]["options"]["caption_animation"], "pop")
+        with self.assertRaises(ValueError):
+            produce([self.step("script_plan", "bad-effect.json", **dict(options, caption_animation="unknown"))])
         self.assertFalse(steps[0]["options"]["word_level"])
         self.assertTrue(produce([self.step("script_plan", "words.json", **dict(options, word_level=True))]))
         self.assertTrue(json.loads((self.root / "words.json").read_text())[0]["options"]["word_level"])
