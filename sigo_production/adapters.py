@@ -84,3 +84,14 @@ def opencv(out, source, every=24):
     if not samples:
         raise ValueError("No readable frames")
     out.write_text(json.dumps(samples), encoding="utf-8")
+
+
+def auto_editor(out, source, threshold=0.04, margin=0.2):
+    """Use an independently installed Auto-Editor CLI to remove quiet sections."""
+    import math
+    for value, maximum in ((threshold, 1), (margin, 60)):
+        if type(value) not in (int, float) or not math.isfinite(value) or not 0 <= value <= maximum:
+            raise ValueError("Invalid Auto-Editor threshold or margin")
+    run("auto-editor", Path(source).resolve(strict=True),
+        "--edit", f"audio:threshold={threshold}", "--margin", f"{margin}s",
+        "--no-open", "-o", out)
