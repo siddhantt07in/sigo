@@ -255,3 +255,22 @@ class PyAVIntegration(Workspace):
                 produce([self.step("pyav_frame", "invalid.png",
                                    source=str(source), frame=index)])
             self.assertFalse((self.root / "invalid.png").exists())
+
+
+@unittest.skipUnless(__import__("importlib.util", fromlist=["find_spec"]).find_spec("scenedetect")
+                     and shutil.which("ffmpeg"), "PySceneDetect and FFmpeg required")
+class SceneDetectionIntegration(Workspace):
+    def test_hard_cut(self):
+        source = self.root / "source.mp4"
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i",
+                        "color=black:s=320x240:r=24:d=2", "-f", "lavfi", "-i",
+                        "color=white:s=320x240:r=24:d=2", "-filter_complex",
+                        "[0:v][1:v]concat=n=2:v=1:a=0", "-c:v", "libx264",
+                        str(source)], check=True, timeout=30)
+        for name, options in (("default.json", {}), ("custom.json", dict(threshold=10, min_scene_len=12))):
+            self.assertTrue(produce([self.step("scenes", name, source=str(source), **options)]))
+            self.assertEqual(json.loads((self.root / name).read_text()), [[0, 48], [48, 96]])
+        for options in (dict(threshold=0), dict(min_scene_len=0), dict(threshold=True)):
+            with self.assertRaises(ValueError):
+                produce([self.step("scenes", "invalid.json", source=str(source), **options)])
+            self.assertFalse((self.root / "invalid.json").exists())
