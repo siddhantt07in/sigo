@@ -325,3 +325,56 @@ class OpenCVIntegration(Workspace):
         with self.assertRaises(ValueError):
             produce([self.step("opencv", "invalid.json", source=str(source), every=0)])
         self.assertFalse((self.root / "invalid.json").exists())
+
+
+@unittest.skipUnless(shutil.which("blender") and shutil.which("ffmpeg") and
+                     shutil.which("ffprobe"), "Local Blender and FFmpeg required")
+class BlenderIntegration(Workspace):
+    def test_animated_render(self):
+        script = self.root / "scene.py"
+        script.write_text("""import bpy
+scene = bpy.context.scene
+scene.render.engine = 'BLENDER_EEVEE_NEXT'
+scene.render.resolution_x = 320
+scene.render.resolution_y = 180
+scene.render.resolution_percentage = 100
+scene.render.fps = 24
+scene.frame_start = 1
+scene.frame_end = 12
+cube = bpy.data.objects['Cube']
+cube.rotation_euler.z = 0
+cube.keyframe_insert(data_path='rotation_euler', frame=1)
+cube.rotation_euler.z = 1.57
+cube.keyframe_insert(data_path='rotation_euler', frame=12)
+""", encoding="utf-8")
+        output = self.root / "animation.mp4"
+        self.assertTrue(produce([self.step("blender", output, script=str(script), fps=24)]))
+        probe = json.loads(subprocess.check_output([
+            "ffprobe", "-v", "error", "-select_streams", "v:0", "-count_frames",
+            "-show_streams", "-of", "json", str(output)], timeout=30))
+        stream = probe["streams"][0]
+        self.assertEqual((stream["width"], stream["height"]), (320, 180))
+        self.assertEqual(int(stream["nb_read_frames"]), 12)
+        self.assertEqual(stream["avg_frame_rate"], "24/1")
+
+
+@unittest.skipUnless(sys.platform == "win32" and shutil.which("powershell.exe")
+                     and os.getenv("SIGO_WHISPER_MODEL")
+                     and __import__("importlib.util", fromlist=["find_spec"]).find_spec("faster_whisper"),
+                     "Windows speech and explicit local Whisper model required")
+class WhisperIntegration(Workspace):
+    def test_offline_transcription(self):
+        from unittest.mock import patch
+        audio = self.root / "speech.wav"
+        command = ("Add-Type -AssemblyName System.Speech; "
+                   "$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
+                   "$s.SetOutputToWaveFile($env:SIGO_TEST_WAV); "
+                   "$s.Speak('This is a video production test.'); $s.Dispose()")
+        subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command],
+                       env=dict(os.environ, SIGO_TEST_WAV=str(audio)), check=True, timeout=60)
+        with patch.dict(os.environ, {"HF_HUB_OFFLINE": "1"}):
+            self.assertTrue(produce([self.step("whisper", "speech.srt", source=str(audio),
+                model=os.environ["SIGO_WHISPER_MODEL"], language="en")]))
+        result = (self.root / "speech.srt").read_text(encoding="utf-8").lower()
+        self.assertIn("this is a video production test", result)
+        self.assertRegex(result, r"\d{2}:\d{2}:\d{2},\d{3} --> \d{2}:\d{2}:\d{2},\d{3}")
