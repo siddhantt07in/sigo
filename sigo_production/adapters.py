@@ -95,3 +95,38 @@ def auto_editor(out, source, threshold=0.04, margin=0.2):
     run("auto-editor", Path(source).resolve(strict=True),
         "--edit", f"audio:threshold={threshold}", "--margin", f"{margin}s",
         "--no-open", "-o", out)
+
+
+def moviepy_overlay(out, source, image, start=0, duration=1, x=0, y=0, fps=24):
+    """Composite a timed local image overlay while retaining source audio."""
+    import math
+    from moviepy import VideoFileClip, ImageClip, CompositeVideoClip
+    positive(fps)
+    if any(type(v) not in (int, float) or not math.isfinite(v)
+           for v in (start, duration)) or start < 0 or duration <= 0:
+        raise ValueError("Invalid overlay timing")
+    if type(x) is not int or type(y) is not int:
+        raise ValueError("Overlay position must be integer pixels")
+    if out.suffix.lower() != ".mp4":
+        raise ValueError("MoviePy overlay requires MP4 output")
+    source = Path(source).resolve(strict=True)
+    from contextlib import ExitStack
+    with ExitStack() as stack:
+        base = VideoFileClip(str(source), audio=False)
+        # MoviePy 2.x terminates its reader but may leave pipe handles open.
+        for pipe in (base.reader.proc.stdout, base.reader.proc.stderr):
+            if pipe is not None:
+                stack.callback(pipe.close)
+        stack.callback(base.close)
+        if start + duration > base.duration:
+            raise ValueError("Overlay exceeds source duration")
+        with ImageClip(str(Path(image).resolve(strict=True))) as still:
+            overlay = still.with_duration(duration).with_start(start).with_position((x, y))
+            with CompositeVideoClip([base, overlay], size=base.size,
+                                    bg_color=(0, 0, 0)) as composite:
+                visual = out.parent / "overlay-visual.mp4" if out.name != "overlay-visual.mp4" else out.parent / "overlay-intermediate.mp4"
+                composite.write_videofile(str(visual), fps=fps, codec="libx264",
+                                          audio=False, threads=1, logger=None)
+    run("ffmpeg", "-nostdin", "-v", "error", "-n", "-i", visual, "-i", source,
+        "-map", "0:v:0", "-map", "1:a?", "-c:v", "copy", "-c:a", "aac",
+        "-movflags", "+faststart", out)
