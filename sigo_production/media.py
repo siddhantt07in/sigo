@@ -51,7 +51,7 @@ def timeline(clips, fps):
 
 
 def edit(out, clips, fps=24, width=640, height=360, narration=None, subtitles=None,
-         gain_db=0):
+         gain_db=0, music=None, music_gain_db=-18):
     """Conform to the project clock before applying half-open frame ranges."""
     dims = size(width, height)
     args, filters, labels = [], [], []
@@ -71,7 +71,24 @@ def edit(out, clips, fps=24, width=640, height=360, narration=None, subtitles=No
         raise ValueError("Expected a finite narration gain in dB")
     if gain_db and not narration:
         raise ValueError("Narration gain needs an audio source")
-    if narration:
+    if type(music_gain_db) not in (int, float) or not math.isfinite(music_gain_db):
+        raise ValueError("Expected a finite music gain in dB")
+    if music:
+        audio_labels = []
+        for source, gain in ((narration, gain_db), (music, music_gain_db)):
+            if source:
+                args.extend(["-i", Path(source).resolve(strict=True)])
+                label = f"a{n}"
+                filters.append(f"[{n}:a:0]aresample=48000,aformat=channel_layouts=stereo,"
+                               f"asetpts=PTS-STARTPTS,volume={gain}dB,apad,"
+                               f"atrim=duration={total / fps}[{label}]")
+                audio_labels.append(f"[{label}]")
+                n += 1
+        filters.append("".join(audio_labels) +
+                       f"amix=inputs={len(audio_labels)}:normalize=0,"
+                       "alimiter=limit=0.95:level=0:latency=1[mix]")
+        mapping.extend(["-map", "[mix]", "-c:a", "aac"])
+    elif narration:
         args.extend(["-i", Path(narration).resolve(strict=True)])
         mapping.extend(["-map", f"{n}:a:0", "-af", f"volume={gain_db}dB,apad", "-c:a", "aac"])
         n += 1

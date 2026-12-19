@@ -86,6 +86,29 @@ class ExportTests(Workspace):
         subprocess.run(cli + ["build/cut.mp4", "--width", "640", "--fps", "24"],
                        cwd=self.root, check=True, capture_output=True, timeout=30)
 
+    def test_music_and_narration(self):
+        source = self.root / "picture.mp4"
+        voice = self.root / "voice.wav"
+        music = self.root / "music.wav"
+        for target, frequency in ((voice, 440), (music, 880)):
+            subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i",
+                            f"sine=frequency={frequency}:duration=0.5",
+                            str(target)], check=True, timeout=30)
+        output = self.root / "mixed.mp4"
+        self.assertTrue(produce([
+            self.step("slate", source, frames=24),
+            self.step("edit", output, clips=[dict(source=str(source), frames=24)],
+                      narration=str(voice), music=str(music), music_gain_db=-12)
+        ]))
+        probe = json.loads(subprocess.check_output([
+            "ffprobe", "-v", "error", "-show_streams", "-of", "json",
+            str(output)], text=True, timeout=30))
+        audio = next(s for s in probe["streams"] if s["codec_type"] == "audio")
+        video = next(s for s in probe["streams"] if s["codec_type"] == "video")
+        self.assertEqual(audio["channels"], 2)
+        self.assertAlmostEqual(float(audio["duration"]), 1.0, places=1)
+        self.assertEqual(int(video["nb_frames"]), 24)
+
     def test_short_source(self):
         source = self.root / "short.mp4"
         with self.assertRaisesRegex(ValueError, "frame count"):
