@@ -11,7 +11,7 @@ from . import adapters, media
 def builtins():
     return {
         "slate": media.slate, "edit": media.edit, "inspect": media.inspect,
-        "otio": media.otio, "opencv": adapters.opencv, "scenes": adapters.scenes,
+        "auto_editor": adapters.auto_editor, "otio": media.otio, "opencv": adapters.opencv, "scenes": adapters.scenes,
         "blender": adapters.blender, "hyperframes": adapters.hyperframes,
         "remotion": adapters.remotion, "piper": adapters.piper, "whisper": adapters.whisper,
     }
