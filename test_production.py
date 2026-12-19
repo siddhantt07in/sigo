@@ -551,7 +551,9 @@ class StyledCaptionIntegration(Workspace):
         red = [i // 3 for i in range(0, len(pixels), 3)
                if pixels[i] > 150 and pixels[i+1] < 80 and pixels[i+2] < 80]
         self.assertGreater(len(red), 100)
-        self.assertTrue(all(90 <= i // 640 < 270 for i in red))
+        rows = [i // 640 for i in red]
+        self.assertTrue(all(90 <= y < 270 for y in rows),
+                        f'Red caption bounds: y={min(rows)}..{max(rows)}; centroid={sum(rows)/len(rows):.1f}; bytes={len(pixels)}')
         with self.assertRaises(ValueError):
             produce([self.step("edit", "invalid.mp4", clips=clips,
                 subtitles=str(captions), caption_style=style)])
