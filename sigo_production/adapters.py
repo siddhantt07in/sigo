@@ -55,9 +55,15 @@ def whisper(out, source, model, language=None):
                          f"{seg.text.strip()}\n\n")
 
 
-def scenes(out, source):
+def scenes(out, source, threshold=27.0, min_scene_len=15):
+    import math
     from scenedetect import ContentDetector, detect
-    cuts = detect(str(Path(source).resolve(strict=True)), ContentDetector(), start_in_scene=True)
+    if type(threshold) not in (int, float) or not math.isfinite(threshold) or not 0 < threshold <= 255:
+        raise ValueError("Invalid scene threshold")
+    positive(min_scene_len)
+    cuts = detect(str(Path(source).resolve(strict=True)),
+                  ContentDetector(threshold=threshold, min_scene_len=min_scene_len),
+                  start_in_scene=True)
     out.write_text(json.dumps([[a.frame_num, b.frame_num] for a, b in cuts]),
                    encoding="utf-8")
 
