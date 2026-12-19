@@ -421,3 +421,66 @@ class CaptionIntegration(Workspace):
             self.assertFalse((self.root / "unsupported.mp4").exists())
             self.skipTest("Burn-in unavailable: FFmpeg lacks subtitles/libass; rejection verified")
         self.check_captions(True)
+
+
+@unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg required")
+class AutomaticCaptionPlanTests(Workspace):
+    def test_plan(self):
+        source = self.root / "source.mp4"
+        voice = self.root / "voice.wav"
+        model = self.root / "model"
+        model.mkdir()
+        source.touch()
+        voice.touch()
+        options = dict(scenes=[dict(text="Opening", source=str(source), frames=48)],
+                       video_output=str(self.root / "final.mp4"), narration=str(voice),
+                       whisper_model=str(model), captions_output=str(self.root / "captions.srt"),
+                       burn_subtitles=True)
+        self.assertTrue(produce([self.step("script_plan", "plan.json", **options)]))
+        steps = json.loads((self.root / "plan.json").read_text())
+        self.assertEqual([s["action"] for s in steps], ["whisper", "edit"])
+        self.assertEqual(steps[0]["options"]["source"], str(voice.resolve(strict=True)))
+        self.assertEqual(steps[1]["options"]["subtitles"], steps[0]["output"])
+        self.assertTrue(steps[1]["options"]["burn_subtitles"])
+        with self.assertRaises(ValueError):
+            produce([self.step("script_plan", "invalid.json", **dict(options, narration=None))])
+        self.assertFalse((self.root / "invalid.json").exists())
+
+
+@unittest.skipUnless(sys.platform == "win32" and shutil.which("powershell.exe")
+                     and shutil.which("ffmpeg") and shutil.which("ffprobe")
+                     and os.getenv("SIGO_WHISPER_MODEL")
+                     and __import__("importlib.util", fromlist=["find_spec"]).find_spec("faster_whisper"),
+                     "Windows speech, FFmpeg and explicit local Whisper model required")
+class AutomaticCaptionIntegration(Workspace):
+    def test_narration_to_video(self):
+        from unittest.mock import patch
+        if not supports_subtitle_burn():
+            self.skipTest("FFmpeg subtitles filter required")
+        voice = self.root / "voice.wav"
+        command = ("Add-Type -AssemblyName System.Speech; "
+                   "$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
+                   "$s.SetOutputToWaveFile($env:SIGO_TEST_WAV); "
+                   "$s.Speak('This is a video production test.'); $s.Dispose()")
+        subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command],
+                       env=dict(os.environ, SIGO_TEST_WAV=str(voice)), check=True, timeout=60)
+        source = self.root / "source.mp4"
+        self.assertTrue(produce([self.step("slate", source, frames=240, color="000000")]))
+        final = self.root / "final.mp4"
+        captions = self.root / "captions.srt"
+        self.assertTrue(produce([self.step("script_plan", "plan.json",
+            scenes=[dict(text="Opening", source=str(source), frames=240)],
+            video_output=str(final), width=640, height=360, narration=str(voice),
+            whisper_model=os.environ["SIGO_WHISPER_MODEL"], captions_output=str(captions),
+            burn_subtitles=True)]))
+        with patch.dict(os.environ, {"HF_HUB_OFFLINE": "1"}):
+            self.assertTrue(produce(json.loads((self.root / "plan.json").read_text())))
+        self.assertIn("this is a video production test", captions.read_text(encoding="utf-8").lower())
+        streams = json.loads(subprocess.check_output(["ffprobe", "-v", "error",
+            "-show_streams", "-of", "json", str(final)], timeout=30))["streams"]
+        self.assertEqual({s["codec_type"] for s in streams}, {"video", "audio"})
+        video = next(s for s in streams if s["codec_type"] == "video")
+        self.assertEqual(int(video["nb_frames"]), 240)
+        pixels = subprocess.check_output(["ffmpeg", "-v", "error", "-i", str(final),
+            "-vf", "fps=2", "-pix_fmt", "gray", "-f", "rawvideo", "-"], timeout=30)
+        self.assertGreater(max(pixels), 150)
