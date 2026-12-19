@@ -144,3 +144,24 @@ class ProductionIntegration(Workspace):
         self.assertEqual(len(json.loads((folder / "samples.json").read_text())), 12)
         cuts = json.loads((folder / "cuts.json").read_text())
         self.assertEqual([cuts[0][0], cuts[-1][1]], [0, 144])
+
+
+@unittest.skipUnless(shutil.which("auto-editor") and shutil.which("ffmpeg") and
+                     shutil.which("ffprobe"), "Auto-Editor and FFmpeg required")
+class AutoEditorIntegration(Workspace):
+    def test_remove_silence(self):
+        source = self.root / "source.mp4"
+        output = self.root / "edited.mp4"
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i",
+                        "color=s=320x240:r=24:d=6", "-f", "lavfi", "-i",
+                        "sine=frequency=440:duration=2", "-af", "apad",
+                        "-t", "6", "-c:v", "libx264", "-c:a", "aac",
+                        str(source)], check=True, timeout=60)
+        self.assertTrue(produce([self.step("auto_editor", output,
+                                          source=str(source), threshold=0.04,
+                                          margin=0.1)]))
+        duration = float(subprocess.check_output([
+            "ffprobe", "-v", "error", "-show_entries", "format=duration",
+            "-of", "csv=p=0", str(output)], text=True, timeout=30))
+        self.assertGreater(duration, 1)
+        self.assertLess(duration, 4)
