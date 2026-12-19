@@ -208,3 +208,24 @@ class MoviePyIntegration(Workspace):
                 self.assertGreater(pixel[0], 200)
             else:
                 self.assertLess(pixel[0], 30)
+
+
+@unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg required")
+class ScriptPlanIntegration(Workspace):
+    def test_script_to_video(self):
+        self.assertTrue(produce([self.step("slate", "a.mp4", frames=24),
+                                 self.step("slate", "b.mp4", frames=24, color="ff0000")]))
+        scenes = [dict(text="Opening", source=str(self.root / "a.mp4"), frames=24),
+                  dict(text="Ending", source=str(self.root / "b.mp4"), frames=24)]
+        self.assertTrue(produce([self.step("script_plan", "plan.json", scenes=scenes,
+                                           video_output=str(self.root / "final.mp4"),
+                                           width=320, height=480)]))
+        job = json.loads((self.root / "plan.json").read_text(encoding="utf-8"))
+        self.assertEqual(job[0]["script"], ["Opening", "Ending"])
+        self.assertTrue(produce(job))
+        self.assertTrue((self.root / "final.mp4").is_file())
+        scenes[0]["frames"] = 0
+        with self.assertRaises(ValueError):
+            produce([self.step("script_plan", "invalid.json", scenes=scenes,
+                               video_output=str(self.root / "other.mp4"))])
+        self.assertFalse((self.root / "invalid.json").exists())
