@@ -110,14 +110,21 @@ def moviepy_overlay(out, source, image, start=0, duration=1, x=0, y=0, fps=24):
     if out.suffix.lower() != ".mp4":
         raise ValueError("MoviePy overlay requires MP4 output")
     source = Path(source).resolve(strict=True)
-    with VideoFileClip(str(source), audio=False) as base:
+    from contextlib import ExitStack
+    with ExitStack() as stack:
+        base = VideoFileClip(str(source), audio=False)
+        # MoviePy 2.x terminates its reader but may leave pipe handles open.
+        for pipe in (base.reader.proc.stdout, base.reader.proc.stderr):
+            if pipe is not None:
+                stack.callback(pipe.close)
+        stack.callback(base.close)
         if start + duration > base.duration:
             raise ValueError("Overlay exceeds source duration")
         with ImageClip(str(Path(image).resolve(strict=True))) as still:
             overlay = still.with_duration(duration).with_start(start).with_position((x, y))
             with CompositeVideoClip([base, overlay], size=base.size,
                                     bg_color=(0, 0, 0)) as composite:
-                visual = out.parent / "overlay-visual.mp4"
+                visual = out.parent / "overlay-visual.mp4" if out.name != "overlay-visual.mp4" else out.parent / "overlay-intermediate.mp4"
                 composite.write_videofile(str(visual), fps=fps, codec="libx264",
                                           audio=False, threads=1, logger=None)
     run("ffmpeg", "-nostdin", "-v", "error", "-n", "-i", visual, "-i", source,
