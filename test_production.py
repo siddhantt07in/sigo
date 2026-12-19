@@ -777,3 +777,34 @@ class IntelligentEditingIntegration(Workspace):
         self.assertEqual(len(plan[-1]["options"]["clips"]), 1)
         self.assertTrue(produce(plan))
 
+
+
+class SemanticPlanningTests(Workspace):
+    def test_automatic_matching_and_duration(self):
+        import wave
+        sources = [self.root / name for name in ("moon.mp4", "rock.mp4", "neuron.mp4")]
+        for source in sources:
+            source.write_bytes(b"fixture")
+        tags = self.root / "tags.json"
+        tags.write_text(json.dumps([
+            dict(source=str(source), frame=10, description=description)
+            for source, description in zip(sources, ("moon craters", "rocks desert landscape", "neuron axon"))
+        ]), encoding="utf-8")
+        voice = self.root / "voice.wav"
+        with wave.open(str(voice), "wb") as audio:
+            audio.setnchannels(1)
+            audio.setsampwidth(2)
+            audio.setframerate(8000)
+            audio.writeframes(b"\x00\x00" * 24000)
+        options = dict(tags=str(tags), beats=[dict(text=t) for t in
+            ("The moon has craters.", "Rocks cover the desert landscape.", "A neuron has an axon.")],
+            narration=str(voice), video_output=str(self.root / "out.mp4"), fps=30)
+        self.assertTrue(produce([self.step("semantic_plan", "plan.json", **options)]))
+        clips = json.loads((self.root / "plan.json").read_text())[-1]["options"]["clips"]
+        self.assertEqual([Path(c["source"]) for c in clips], [p.resolve() for p in sources])
+        self.assertEqual(sum(c["frames"] for c in clips), 90)
+        options["beats"] = [dict(text="An elephant eats grass.")]
+        with self.assertRaisesRegex(ValueError, "No unused matching footage"):
+            produce([self.step("semantic_plan", "bad.json", **options)])
+        self.assertFalse((self.root / "bad.json").exists())
+
