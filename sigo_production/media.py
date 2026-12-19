@@ -59,11 +59,50 @@ def supports_subtitle_burn():
                for line in filters.splitlines())
 
 
+def caption_force_style(style):
+    """Translate a restricted style object to libass override fields."""
+    import re
+    if not isinstance(style, dict):
+        raise ValueError("Caption style must be an object")
+    fields = []
+    for key, value in style.items():
+        if key == "font":
+            if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9 _-]{1,64}", value):
+                raise ValueError("Invalid caption font")
+            fields.append(f"FontName={value}")
+        elif key in ("color", "outline_color"):
+            if not isinstance(value, str) or not re.fullmatch(r"[0-9A-Fa-f]{6}", value):
+                raise ValueError("Expected six RGB hex digits")
+            ass = value[4:6] + value[2:4] + value[:2]
+            fields.append(f"{'PrimaryColour' if key == 'color' else 'OutlineColour'}=&H00{ass.upper()}")
+        elif key == "bold":
+            if type(value) is not bool:
+                raise ValueError("Expected boolean bold")
+            fields.append(f"Bold={-1 if value else 0}")
+        elif key in ("font_size", "outline", "shadow", "margin_v", "alignment"):
+            name, low, high = {"font_size": ("FontSize", 1, 200),
+                "outline": ("Outline", 0, 20), "shadow": ("Shadow", 0, 20),
+                "margin_v": ("MarginV", 0, 200), "alignment": ("Alignment", 1, 9)}[key]
+            if type(value) is not int or not low <= value <= high:
+                raise ValueError(f"Invalid caption {key}")
+            # libass force_style uses legacy SSA alignment values, not ASS keypad values.
+            if key == "alignment":
+                value = {1: 1, 2: 2, 3: 3, 4: 9, 5: 10, 6: 11,
+                         7: 5, 8: 6, 9: 7}[value]
+            fields.append(f"{name}={value}")
+        else:
+            raise ValueError(f"Unknown caption style field: {key}")
+    return ",".join(fields)
+
+
 def edit(out, clips, fps=24, width=640, height=360, narration=None, subtitles=None,
-         gain_db=0, music=None, music_gain_db=-18, burn_subtitles=False):
+         gain_db=0, music=None, music_gain_db=-18, burn_subtitles=False, caption_style=None):
     """Conform to the project clock before applying half-open frame ranges."""
     if type(burn_subtitles) is not bool or (burn_subtitles and not subtitles):
         raise ValueError("Burn-in requires a subtitle file and boolean option")
+    if caption_style is not None and not burn_subtitles:
+        raise ValueError("Caption style requires burn-in")
+    style = caption_force_style(caption_style) if caption_style is not None else ""
     dims = size(width, height)
     args, filters, labels = [], [], []
     total = 0
@@ -115,7 +154,8 @@ def edit(out, clips, fps=24, width=640, height=360, narration=None, subtitles=No
         # Use a fixed relative filename to avoid FFmpeg filter path escaping.
         with TemporaryDirectory() as tmp:
             shutil.copyfile(source, Path(tmp) / "captions.srt")
-            filters.append("[cut]subtitles=filename=captions.srt[captioned]")
+            override = f":force_style='{style}'" if style else ""
+            filters.append(f"[cut]subtitles=filename=captions.srt{override}[captioned]")
             mapping[1] = "[captioned]"
             encode(out.resolve(), *args, "-filter_complex", ";".join(filters),
                    *mapping, "-t", total / fps, "-r", fps, cwd=tmp)
