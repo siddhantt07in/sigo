@@ -6,7 +6,7 @@ from .media import positive, size, caption_force_style
 
 def script_plan(out, scenes, video_output, fps=24, width=1080, height=1920,
                 narration=None, music=None, whisper_model=None, captions_output=None,
-                burn_subtitles=False, word_level=False, caption_style=None):
+                burn_subtitles=False, word_level=False, caption_style=None, caption_animation=None):
     """Write a trusted local edit job and retain scene text as planning metadata."""
     positive(fps)
     size(width, height)
@@ -39,6 +39,10 @@ def script_plan(out, scenes, video_output, fps=24, width=1080, height=1920,
             raise ValueError("Caption style requires automatic burn-in")
         caption_force_style(caption_style)
         options["caption_style"] = caption_style
+    if caption_animation is not None:
+        if caption_animation not in ("pop", "fade") or not burn_subtitles or whisper_model is None:
+            raise ValueError("Caption animation requires automatic burn-in and a known effect")
+        options["caption_animation"] = caption_animation
     steps = []
     if whisper_model is not None:
         if not narration or not captions_output:
