@@ -1,12 +1,12 @@
 """Offline planning from user-supplied scene text and local footage."""
 import json
 from pathlib import Path
-from .media import positive, size
+from .media import positive, size, caption_force_style
 
 
 def script_plan(out, scenes, video_output, fps=24, width=1080, height=1920,
                 narration=None, music=None, whisper_model=None, captions_output=None,
-                burn_subtitles=False, word_level=False):
+                burn_subtitles=False, word_level=False, caption_style=None):
     """Write a trusted local edit job and retain scene text as planning metadata."""
     positive(fps)
     size(width, height)
@@ -34,6 +34,11 @@ def script_plan(out, scenes, video_output, fps=24, width=1080, height=1920,
         raise ValueError("Expected boolean burn_subtitles")
     if type(word_level) is not bool or (word_level and whisper_model is None):
         raise ValueError("Word-level captions require a local Whisper model")
+    if caption_style is not None:
+        if not burn_subtitles or whisper_model is None:
+            raise ValueError("Caption style requires automatic burn-in")
+        caption_force_style(caption_style)
+        options["caption_style"] = caption_style
     steps = []
     if whisper_model is not None:
         if not narration or not captions_output:
