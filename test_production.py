@@ -868,3 +868,28 @@ class SemanticWorkflowTests(Workspace):
             render.assert_not_called()
         self.assertFalse((self.root / "failed.mp4").exists())
 
+
+
+class FootageDiscoveryTests(unittest.TestCase):
+    def test_scene_bounds(self):
+        import json
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from sigo_production.semantic import semantic_plan
+        with TemporaryDirectory() as d:
+            root = Path(d)
+            source = root / "source.mp4"
+            source.touch()
+            tags = root / "tags.json"
+            tags.write_text(json.dumps([dict(source=str(source), frame=95,
+                scene_start=50, scene_end=100, description="moon craters")]))
+            plan = root / "plan.json"
+            semantic_plan(plan, tags, [dict(text="Moon craters", frames=40)],
+                          str(root / "final.mp4"), fps=30)
+            clip = json.loads(plan.read_text())[-1]["options"]["clips"][0]
+            self.assertEqual(clip["start"], 60)
+            self.assertEqual(clip["frames"], 40)
+            with self.assertRaises(ValueError):
+                semantic_plan(root / "bad.json", tags,
+                    [dict(text="Moon craters", frames=51)],
+                    str(root / "bad.mp4"), fps=30)
