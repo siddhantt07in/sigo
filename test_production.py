@@ -165,3 +165,26 @@ class AutoEditorIntegration(Workspace):
             "-of", "csv=p=0", str(output)], text=True, timeout=30))
         self.assertGreater(duration, 1)
         self.assertLess(duration, 4)
+
+
+@unittest.skipUnless(__import__("importlib.util", fromlist=["find_spec"]).find_spec("moviepy")
+                     and shutil.which("ffmpeg"), "MoviePy and FFmpeg required")
+class MoviePyIntegration(Workspace):
+    def test_timed_overlay(self):
+        from PIL import Image
+        from moviepy import VideoFileClip
+        source = self.root / "source.mp4"
+        image = self.root / "overlay.png"
+        output = self.root / "overlay.mp4"
+        Image.new("RGB", (32, 32), (255, 0, 0)).save(image)
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i",
+                        "color=black:s=320x240:r=24:d=2", "-c:v", "libx264",
+                        str(source)], check=True, timeout=60)
+        self.assertTrue(produce([self.step("moviepy_overlay", output,
+                                           source=str(source), image=str(image),
+                                           start=0.5, duration=1, x=10, y=10)]))
+        with VideoFileClip(str(output)) as clip:
+            self.assertAlmostEqual(clip.duration, 2, places=1)
+            self.assertLess(int(clip.get_frame(0.25)[20, 20, 0]), 30)
+            self.assertGreater(int(clip.get_frame(1)[20, 20, 0]), 200)
+            self.assertLess(int(clip.get_frame(1.75)[20, 20, 0]), 30)
