@@ -178,13 +178,16 @@ class MoviePyIntegration(Workspace):
         output = self.root / "overlay.mp4"
         Image.new("RGB", (32, 32), (255, 0, 0)).save(image)
         subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i",
-                        "color=black:s=320x240:r=24:d=2", "-c:v", "libx264",
+                        "color=black:s=320x240:r=24:d=2", "-f", "lavfi", "-i",
+                        "sine=frequency=440:duration=2", "-c:a", "aac", "-c:v", "libx264",
                         str(source)], check=True, timeout=60)
         self.assertTrue(produce([self.step("moviepy_overlay", output,
                                            source=str(source), image=str(image),
                                            start=0.5, duration=1, x=10, y=10)]))
         with VideoFileClip(str(output)) as clip:
             self.assertAlmostEqual(clip.duration, 2, places=1)
+            self.assertIsNotNone(clip.audio)
+            self.assertGreater(float(abs(clip.audio.to_soundarray(fps=8000)).mean()), 0.01)
             self.assertLess(int(clip.get_frame(0.25)[20, 20, 0]), 30)
             self.assertGreater(int(clip.get_frame(1)[20, 20, 0]), 200)
             self.assertLess(int(clip.get_frame(1.75)[20, 20, 0]), 30)
