@@ -62,8 +62,20 @@ def supports_subtitle_burn():
 def caption_force_style(style):
     """Translate a restricted style object to libass override fields."""
     import re
+    presets = {
+        "shorts": dict(font_size=32, color="FFFFFF", bold=True, outline=3,
+                       outline_color="000000", shadow=0, alignment=2, margin_v=45),
+        "highlight": dict(font_size=36, color="FFFF00", bold=True, outline=3,
+                          outline_color="000000", shadow=0, alignment=5),
+        "minimal": dict(font_size=22, color="FFFFFF", bold=False, outline=1,
+                        shadow=0, alignment=2, margin_v=20),
+    }
+    if isinstance(style, str):
+        if style not in presets:
+            raise ValueError("Unknown caption preset")
+        style = presets[style]
     if not isinstance(style, dict):
-        raise ValueError("Caption style must be an object")
+        raise ValueError("Caption style must be an object or preset name")
     fields = []
     for key, value in style.items():
         if key == "font":
