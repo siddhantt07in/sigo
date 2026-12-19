@@ -94,16 +94,24 @@ def semantic_plan(out, tags, beats, video_output, fps=24, alignment_srt=None, **
             index = record["frame"]
             if type(index) is not int or index < 0:
                 raise ValueError("Invalid tagged frame")
+            start = index
+            if "scene_start" in record or "scene_end" in record:
+                a, b = record["scene_start"], record["scene_end"]
+                if type(a) is not int or type(b) is not int or not 0 <= a <= index < b:
+                    raise ValueError("Invalid scene boundaries")
+                if b-a < frames:
+                    continue
+                start = max(a, min(index-frames//2, b-frames))
             key = (source, index)
             if key in used:
                 continue
             words = set(re.findall(r"[a-z0-9]+", record["description"].lower()))
             overlap = len(terms & words)
             if (overlap >= min(2, len(terms)) if automatic else terms <= words):
-                ranked.append((-overlap, source, index))
+                ranked.append((-overlap, source, index, start))
         if not ranked:
             raise ValueError("No unused matching footage for beat: " + beat["text"])
-        _, source, index = sorted(ranked)[0]
+        _, source, index, start = sorted(ranked)[0]
         used.add((source, index))
-        scenes.append(dict(text=beat["text"], source=source, start=index, frames=frames))
+        scenes.append(dict(text=beat["text"], source=source, start=start, frames=frames))
     script_plan(out, scenes, video_output, fps=fps, **options)
