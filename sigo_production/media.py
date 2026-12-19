@@ -195,7 +195,21 @@ def edit(out, clips, fps=24, width=640, height=360, narration=None, subtitles=No
                     if width < height:
                         longest = max(len(line) for line in lines[2:])
                         font_size = next((int(v.split("=")[1]) for v in style.split(",") if v.startswith("FontSize=")), 20)
-                        cap = max(1, int((288 * width / height * 0.80 - 8) / max(1, longest)))
+                        available = 288 * width / height * 0.80 - 8
+                        cap = max(1, int(available / max(1, longest)))
+                        try:
+                            from PIL import ImageFont
+                            fields = dict(v.split("=", 1) for v in style.split(",") if "=" in v)
+                            if fields.get("FontName", "Arial").lower() == "arial":
+                                name = "arialbd.ttf" if fields.get("Bold") == "-1" else "arial.ttf"
+                                font = ImageFont.truetype(name, font_size * 4)
+                                measured = max(
+                                    max(font.getlength(line), font.getbbox(line)[2] - font.getbbox(line)[0])
+                                    for line in lines[2:]
+                                ) / 4
+                                cap = max(1, int(font_size * available / max(1, measured)))
+                        except (ImportError, OSError):
+                            pass
                         cue_tag = r"{\fs" + str(min(font_size, cap)) + "}" + tag
                     events.append(f"Dialogue: 0,{start},{end},Default,,0,0,0,," + cue_tag + r"\N".join(lines[2:]))
                 target = Path(tmp) / "captions.ass"
