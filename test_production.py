@@ -229,3 +229,29 @@ class ScriptPlanIntegration(Workspace):
             produce([self.step("script_plan", "invalid.json", scenes=scenes,
                                video_output=str(self.root / "other.mp4"))])
         self.assertFalse((self.root / "invalid.json").exists())
+
+
+@unittest.skipUnless(__import__("importlib.util", fromlist=["find_spec"]).find_spec("av")
+                     and __import__("importlib.util", fromlist=["find_spec"]).find_spec("PIL")
+                     and shutil.which("ffmpeg"), "PyAV, Pillow and FFmpeg required")
+class PyAVIntegration(Workspace):
+    def test_exact_frame(self):
+        from PIL import Image
+        source = self.root / "source.mp4"
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i",
+                        "color=black:s=64x64:r=24:d=1", "-f", "lavfi", "-i",
+                        "color=red:s=64x64:r=24:d=1", "-filter_complex",
+                        "[0:v][1:v]concat=n=2:v=1:a=0", "-c:v", "libx264",
+                        str(source)], check=True, timeout=30)
+        for index, red in ((23, False), (24, True)):
+            name = f"frame{index}.png"
+            self.assertTrue(produce([self.step("pyav_frame", name,
+                                               source=str(source), frame=index)]))
+            with Image.open(self.root / name) as picture:
+                self.assertEqual(picture.size, (64, 64))
+                self.assertEqual(picture.getpixel((32, 32))[0] > 200, red)
+        for index in (-1, True, 48):
+            with self.assertRaises(ValueError):
+                produce([self.step("pyav_frame", "invalid.png",
+                                   source=str(source), frame=index)])
+            self.assertFalse((self.root / "invalid.png").exists())

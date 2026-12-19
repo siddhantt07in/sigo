@@ -130,3 +130,20 @@ def moviepy_overlay(out, source, image, start=0, duration=1, x=0, y=0, fps=24):
     run("ffmpeg", "-nostdin", "-v", "error", "-n", "-i", visual, "-i", source,
         "-map", "0:v:0", "-map", "1:a?", "-c:v", "copy", "-c:a", "aac",
         "-movflags", "+faststart", out)
+
+
+def pyav_frame(out, source, frame=0):
+    """Extract an exact zero-based decoded video frame as PNG."""
+    import av
+    if type(frame) is not int or frame < 0:
+        raise ValueError("Frame must be a nonnegative integer")
+    if out.suffix.lower() != ".png":
+        raise ValueError("PyAV frame extraction requires PNG output")
+    with av.open(str(Path(source).resolve(strict=True)), mode="r") as container:
+        if not container.streams.video:
+            raise ValueError("No video stream")
+        for index, decoded in enumerate(container.decode(video=0)):
+            if index == frame:
+                decoded.to_image().save(out, format="PNG")
+                return
+    raise ValueError("Frame index exceeds decoded video length")
