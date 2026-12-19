@@ -3,18 +3,20 @@ import math
 from fractions import Fraction
 from pathlib import Path
 import subprocess
+import shutil
+from tempfile import TemporaryDirectory
 
 from sigo import review, check_requirements
 
 
-def run(*args, text=None, env=None):
-    subprocess.run([str(arg) for arg in args], input=text, encoding="utf-8", env=env,
+def run(*args, text=None, env=None, cwd=None):
+    subprocess.run([str(arg) for arg in args], input=text, encoding="utf-8", env=env, cwd=cwd,
                    stdout=subprocess.DEVNULL, check=True, timeout=1800)
 
 
-def encode(out, *args):
+def encode(out, *args, cwd=None):
     run("ffmpeg", "-nostdin", "-v", "error", "-xerror", "-n", *args,
-        "-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart", out)
+        "-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart", out, cwd=cwd)
 
 
 def positive(value):
@@ -50,9 +52,18 @@ def timeline(clips, fps):
         yield Path(clip["source"]).resolve(strict=True), start, positive(clip["frames"])
 
 
+def supports_subtitle_burn():
+    filters = subprocess.check_output(["ffmpeg", "-hide_banner", "-filters"],
+                                      text=True, timeout=30)
+    return any(len(line.split()) >= 2 and line.split()[1] == "subtitles"
+               for line in filters.splitlines())
+
+
 def edit(out, clips, fps=24, width=640, height=360, narration=None, subtitles=None,
-         gain_db=0, music=None, music_gain_db=-18):
+         gain_db=0, music=None, music_gain_db=-18, burn_subtitles=False):
     """Conform to the project clock before applying half-open frame ranges."""
+    if type(burn_subtitles) is not bool or (burn_subtitles and not subtitles):
+        raise ValueError("Burn-in requires a subtitle file and boolean option")
     dims = size(width, height)
     args, filters, labels = [], [], []
     total = 0
@@ -92,11 +103,25 @@ def edit(out, clips, fps=24, width=640, height=360, narration=None, subtitles=No
         args.extend(["-i", Path(narration).resolve(strict=True)])
         mapping.extend(["-map", f"{n}:a:0", "-af", f"volume={gain_db}dB,apad", "-c:a", "aac"])
         n += 1
-    if subtitles:
+    if subtitles and not burn_subtitles:
         args.extend(["-i", Path(subtitles).resolve(strict=True)])
         mapping.extend(["-map", f"{n}:s:0", "-c:s", "mov_text"])
-    encode(out, *args, "-filter_complex", ";".join(filters), *mapping,
-           "-t", total / fps, "-r", fps)
+    if burn_subtitles:
+        if not supports_subtitle_burn():
+            raise RuntimeError("Caption burn-in requires FFmpeg with the subtitles (libass) filter")
+        source = Path(subtitles).resolve(strict=True)
+        if source.suffix.lower() != ".srt":
+            raise ValueError("Burn-in requires an SRT file")
+        # Use a fixed relative filename to avoid FFmpeg filter path escaping.
+        with TemporaryDirectory() as tmp:
+            shutil.copyfile(source, Path(tmp) / "captions.srt")
+            filters.append("[cut]subtitles=filename=captions.srt[captioned]")
+            mapping[1] = "[captioned]"
+            encode(out.resolve(), *args, "-filter_complex", ";".join(filters),
+                   *mapping, "-t", total / fps, "-r", fps, cwd=tmp)
+    else:
+        encode(out, *args, "-filter_complex", ";".join(filters), *mapping,
+               "-t", total / fps, "-r", fps)
     count = subprocess.check_output([
         "ffprobe", "-v", "error", "-select_streams", "V:0", "-show_entries",
         "stream=nb_frames", "-of", "csv=p=0", out], text=True, timeout=30)
