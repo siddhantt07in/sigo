@@ -300,3 +300,28 @@ class OTIOIntegration(Workspace):
         with self.assertRaises(ValueError):
             produce([self.step("otio", "invalid.otio", clips=[], fps=24)])
         self.assertFalse((self.root / "invalid.otio").exists())
+
+
+@unittest.skipUnless(__import__("importlib.util", fromlist=["find_spec"]).find_spec("cv2")
+                     and shutil.which("ffmpeg"), "OpenCV and FFmpeg required")
+class OpenCVIntegration(Workspace):
+    def test_quality_samples(self):
+        source = self.root / "source.mp4"
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i",
+                        "color=black:s=320x240:r=24:d=1", "-f", "lavfi", "-i",
+                        "color=white:s=320x240:r=24:d=1", "-filter_complex",
+                        "[0:v][1:v]concat=n=2:v=1:a=0", "-c:v", "libx264",
+                        str(source)], check=True, timeout=30)
+        self.assertTrue(produce([self.step("opencv", "samples.json",
+                                           source=str(source), every=12)]))
+        samples = json.loads((self.root / "samples.json").read_text())
+        self.assertEqual([s["frame"] for s in samples], [0, 12, 24, 36])
+        for sample in samples[:2]:
+            self.assertLess(sample["brightness"], 5)
+        for sample in samples[2:]:
+            self.assertGreater(sample["brightness"], 250)
+        for sample in samples:
+            self.assertAlmostEqual(sample["laplacian_variance"], 0)
+        with self.assertRaises(ValueError):
+            produce([self.step("opencv", "invalid.json", source=str(source), every=0)])
+        self.assertFalse((self.root / "invalid.json").exists())
