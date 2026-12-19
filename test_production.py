@@ -496,6 +496,47 @@ class AutomaticCaptionIntegration(Workspace):
         self.assertGreater(max(pixels), 150)
 
 
+    def test_complete_animated_workflow(self):
+        from unittest.mock import patch
+        if not supports_subtitle_burn():
+            self.skipTest("FFmpeg subtitles filter required")
+        voice = self.root / "voice.wav"
+        command = ("Add-Type -AssemblyName System.Speech; "
+                   "$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
+                   "$s.SetOutputToWaveFile($env:SIGO_TEST_WAV); "
+                   "$s.Speak('This is a video production test.'); $s.Dispose()")
+        subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command],
+                       env=dict(os.environ, SIGO_TEST_WAV=str(voice)), check=True, timeout=60)
+        music = self.root / "music.wav"
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i",
+                        "sine=frequency=440:duration=10", str(music)], check=True, timeout=30)
+        first, second = self.root / "first.mp4", self.root / "second.mp4"
+        self.assertTrue(produce([self.step("slate", first, frames=120, color="000000"),
+                                 self.step("slate", second, frames=120, color="202020")]))
+        final, captions = self.root / "final.mp4", self.root / "words.srt"
+        self.assertTrue(produce([self.step("script_plan", "complete.json",
+            scenes=[dict(text="Opening", source=str(first), frames=120),
+                    dict(text="Closing", source=str(second), frames=120)],
+            video_output=str(final), width=640, height=360, narration=str(voice),
+            music=str(music), whisper_model=os.environ["SIGO_WHISPER_MODEL"],
+            captions_output=str(captions), burn_subtitles=True, word_level=True,
+            caption_style="highlight", caption_animation="pop")]))
+        with patch.dict(os.environ, {"HF_HUB_OFFLINE": "1"}):
+            self.assertTrue(produce(json.loads((self.root / "complete.json").read_text())))
+        words = [block.splitlines()[-1] for block in captions.read_text(encoding="utf-8").strip().split("\n\n")]
+        self.assertIn("this is a video production test", " ".join(words).lower())
+        streams = json.loads(subprocess.check_output(["ffprobe", "-v", "error",
+            "-show_streams", "-of", "json", str(final)], timeout=30))["streams"]
+        self.assertEqual({s["codec_type"] for s in streams}, {"video", "audio"})
+        video = next(s for s in streams if s["codec_type"] == "video")
+        audio = next(s for s in streams if s["codec_type"] == "audio")
+        self.assertEqual(int(video["nb_frames"]), 240)
+        self.assertEqual(audio["channels"], 2)
+        pixels = subprocess.check_output(["ffmpeg", "-v", "error", "-i", str(final),
+            "-vf", "fps=12", "-pix_fmt", "gray", "-f", "rawvideo", "-"], timeout=30)
+        self.assertGreater(max(pixels), 150)
+        self.assertEqual(len(pixels), 120 * 640 * 360)
+
     def test_word_captions(self):
         import re
         from unittest.mock import patch
