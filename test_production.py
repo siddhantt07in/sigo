@@ -274,3 +274,29 @@ class SceneDetectionIntegration(Workspace):
             with self.assertRaises(ValueError):
                 produce([self.step("scenes", "invalid.json", source=str(source), **options)])
             self.assertFalse((self.root / "invalid.json").exists())
+
+
+@unittest.skipUnless(__import__("importlib.util", fromlist=["find_spec"]).find_spec("opentimelineio")
+                     and shutil.which("ffmpeg"), "OpenTimelineIO and FFmpeg required")
+class OTIOIntegration(Workspace):
+    def test_timeline_round_trip(self):
+        import opentimelineio as ot
+        source = self.root / "source clip.mp4"
+        self.assertTrue(produce([self.step("slate", source, frames=48)]))
+        clips = [dict(source=str(source), start=5, frames=12),
+                 dict(source=str(source), start=20, frames=8)]
+        self.assertTrue(produce([self.step("otio", "timeline.otio", clips=clips, fps=24)]))
+        project = ot.adapters.read_from_file(str(self.root / "timeline.otio"))
+        self.assertEqual(len(project.tracks), 1)
+        track = project.tracks[0]
+        self.assertEqual(track.kind, ot.schema.TrackKind.Video)
+        self.assertEqual(len(track), 2)
+        self.assertEqual(project.duration().to_frames(), 20)
+        for clip, expected in zip(track, clips):
+            self.assertEqual(clip.source_range.start_time.value, expected["start"])
+            self.assertEqual(clip.source_range.duration.value, expected["frames"])
+            self.assertEqual(clip.source_range.duration.rate, 24)
+            self.assertEqual(clip.media_reference.target_url, source.as_uri())
+        with self.assertRaises(ValueError):
+            produce([self.step("otio", "invalid.otio", clips=[], fps=24)])
+        self.assertFalse((self.root / "invalid.otio").exists())
