@@ -5,7 +5,8 @@ from .media import positive, size
 
 
 def script_plan(out, scenes, video_output, fps=24, width=1080, height=1920,
-                narration=None, music=None):
+                narration=None, music=None, whisper_model=None, captions_output=None,
+                burn_subtitles=False):
     """Write a trusted local edit job and retain scene text as planning metadata."""
     positive(fps)
     size(width, height)
@@ -29,7 +30,25 @@ def script_plan(out, scenes, video_output, fps=24, width=1080, height=1920,
     for key, value in (("narration", narration), ("music", music)):
         if value is not None:
             options[key] = str(Path(value).resolve(strict=True))
-    out.write_text(json.dumps([dict(action="edit", output=str(destination),
-                                    options=options,
-                                    script=[scene["text"] for scene in scenes])],
+    if type(burn_subtitles) is not bool:
+        raise ValueError("Expected boolean burn_subtitles")
+    steps = []
+    if whisper_model is not None:
+        if not narration or not captions_output:
+            raise ValueError("Automatic captions require narration and captions_output")
+        model = Path(whisper_model).resolve(strict=True)
+        if not model.is_dir():
+            raise ValueError("Expected local Whisper model directory")
+        captions = Path(captions_output).absolute()
+        if (captions.suffix.lower() != ".srt" or captions.exists()
+                or captions.is_symlink() or captions.resolve() == out.resolve()):
+            raise ValueError("Expected unused SRT destination")
+        steps.append(dict(action="whisper", output=str(captions),
+                          options=dict(source=options["narration"], model=str(model))))
+        options.update(subtitles=str(captions), burn_subtitles=burn_subtitles)
+    elif captions_output is not None or burn_subtitles:
+        raise ValueError("Automatic captions require a local Whisper model")
+    steps.append(dict(action="edit", output=str(destination), options=options,
+                      script=[scene["text"] for scene in scenes]))
+    out.write_text(json.dumps(steps,
                               indent=2, ensure_ascii=False), encoding="utf-8")
