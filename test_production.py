@@ -187,7 +187,16 @@ class MoviePyIntegration(Workspace):
         with VideoFileClip(str(output)) as clip:
             self.assertAlmostEqual(clip.duration, 2, places=1)
             self.assertIsNotNone(clip.audio)
-            self.assertGreater(float(abs(clip.audio.to_soundarray(fps=8000)).mean()), 0.01)
+            import array
+            def amplitude(path):
+                pcm = subprocess.check_output(["ffmpeg", "-v", "error", "-i", str(path),
+                                               "-vn", "-ac", "1", "-ar", "16000",
+                                               "-f", "s16le", "-"], timeout=30)
+                samples = array.array("h", pcm)
+                return sum(abs(v) for v in samples) / len(samples)
+            original = amplitude(source)
+            self.assertGreater(original, 300)
+            self.assertAlmostEqual(amplitude(output) / original, 1, delta=0.05)
             self.assertLess(int(clip.get_frame(0.25)[20, 20, 0]), 30)
             self.assertGreater(int(clip.get_frame(1)[20, 20, 0]), 200)
             self.assertLess(int(clip.get_frame(1.75)[20, 20, 0]), 30)
