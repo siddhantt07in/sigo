@@ -9,7 +9,7 @@ import unittest
 
 from sigo_production import produce
 from sigo_production.adapters import timestamp
-from sigo_production.media import size, timeline
+from sigo_production.media import size, timeline, supports_subtitle_burn
 
 
 class Workspace(unittest.TestCase):
@@ -382,13 +382,13 @@ class WhisperIntegration(Workspace):
 
 @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg required")
 class CaptionIntegration(Workspace):
-    def test_burn_and_soft_subtitles(self):
+    def check_captions(self, burn):
         source = self.root / "source.mp4"
         captions = self.root / "captions with spaces.srt"
         captions.write_text("1\n00:00:00,500 --> 00:00:01,500\nSIGO CAPTION\n\n", encoding="utf-8")
         self.assertTrue(produce([self.step("slate", source, frames=48, color="000000")]))
         clips = [dict(source=str(source), frames=48)]
-        for burn, name in ((True, "burn.mp4"), (False, "soft.mp4")):
+        for name in ("captioned.mp4",):
             self.assertTrue(produce([self.step("edit", name, clips=clips,
                 subtitles=str(captions), burn_subtitles=burn)]))
             output = self.root / name
@@ -404,3 +404,20 @@ class CaptionIntegration(Workspace):
         with self.assertRaises(ValueError):
             produce([self.step("edit", "invalid.mp4", clips=clips, burn_subtitles=True)])
         self.assertFalse((self.root / "invalid.mp4").exists())
+
+    def test_soft_subtitles(self):
+        self.check_captions(False)
+
+    def test_burn_subtitles(self):
+        if not supports_subtitle_burn():
+            source = self.root / "source.mp4"
+            captions = self.root / "captions.srt"
+            captions.write_text("1\n00:00:00,000 --> 00:00:01,000\nCaption\n")
+            self.assertTrue(produce([self.step("slate", source, frames=24)]))
+            with self.assertRaisesRegex(RuntimeError, "libass"):
+                produce([self.step("edit", "unsupported.mp4",
+                    clips=[dict(source=str(source), frames=24)],
+                    subtitles=str(captions), burn_subtitles=True)])
+            self.assertFalse((self.root / "unsupported.mp4").exists())
+            self.skipTest("Burn-in unavailable: FFmpeg lacks subtitles/libass; rejection verified")
+        self.check_captions(True)
