@@ -5,12 +5,12 @@ from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
 
-from . import adapters, media, planner
+from . import adapters, media, planner, selection
 
 
 def builtins():
     return {
-        "script_plan": planner.script_plan, "slate": media.slate, "edit": media.edit, "inspect": media.inspect,
+        "select_plan": selection.select_plan, "script_plan": planner.script_plan, "slate": media.slate, "edit": media.edit, "inspect": media.inspect,
         "pyav_frame": adapters.pyav_frame, "moviepy_overlay": adapters.moviepy_overlay, "auto_editor": adapters.auto_editor, "otio": media.otio, "opencv": adapters.opencv, "scenes": adapters.scenes,
         "blender": adapters.blender, "hyperframes": adapters.hyperframes,
         "remotion": adapters.remotion, "piper": adapters.piper, "whisper": adapters.whisper,
