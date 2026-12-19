@@ -5,9 +5,20 @@ from .media import positive
 from .planner import script_plan
 
 
+def visual_hash(gray):
+    import cv2
+    small = cv2.resize(gray, (9, 8), interpolation=cv2.INTER_AREA)
+    return tuple(bool(v) for v in (small[:, 1:] > small[:, :-1]).ravel())
+
+
+def similar_shots(a, b, distance):
+    return all(any(sum(x != y for x, y in zip(h, k)) <= distance for k in b) for h in a) and all(
+        any(sum(x != y for x, y in zip(h, k)) <= distance for k in a) for h in b)
+
+
 def select_plan(out, sources, video_output, target_frames, fps=24,
                 min_brightness=25, max_brightness=235, min_sharpness=20,
-                min_scene_frames=12, **options):
+                min_scene_frames=12, duplicate_distance=None, max_shot_frames=None, **options):
     import cv2
     from scenedetect import ContentDetector, detect
     positive(target_frames)
@@ -20,6 +31,10 @@ def select_plan(out, sources, video_output, target_frames, fps=24,
         raise ValueError("Invalid brightness range")
     if not isinstance(sources, list) or not sources:
         raise ValueError("Expected local footage list")
+    if duplicate_distance is not None and (type(duplicate_distance) is not int or not 0 <= duplicate_distance <= 64):
+        raise ValueError("Invalid duplicate distance")
+    if max_shot_frames is not None:
+        positive(max_shot_frames)
     candidates = []
     seen = set()
     for item in sources:
@@ -38,6 +53,7 @@ def select_plan(out, sources, video_output, target_frames, fps=24,
                 if end-start < min_scene_frames:
                     continue
                 scores = []
+                hashes = []
                 for index in (start, (start+end-1)//2, end-1):
                     cap.set(cv2.CAP_PROP_POS_FRAMES, index)
                     ok, frame = cap.read()
@@ -49,14 +65,19 @@ def select_plan(out, sources, video_output, target_frames, fps=24,
                     if not min_brightness <= brightness <= max_brightness or sharpness < min_sharpness:
                         break
                     scores.append(sharpness)
+                    hashes.append(visual_hash(gray))
                 if len(scores) == 3:
-                    candidates.append((min(scores), str(source), start, end-start))
+                    candidates.append((min(scores), str(source), start, end-start, hashes))
         finally:
             cap.release()
     remaining = target_frames
     scenes = []
-    for _, source, start, frames in sorted(candidates, key=lambda c: (-c[0], c[1], c[2])):
-        take = min(frames, remaining)
+    selected_hashes = []
+    for _, source, start, frames, hashes in sorted(candidates, key=lambda c: (-c[0], c[1], c[2])):
+        if duplicate_distance is not None and any(similar_shots(hashes, h, duplicate_distance) for h in selected_hashes):
+            continue
+        take = min(frames, remaining, max_shot_frames or frames)
+        selected_hashes.append(hashes)
         scenes.append(dict(text="Quality-selected footage", source=source, start=start, frames=take))
         remaining -= take
         if not remaining:
