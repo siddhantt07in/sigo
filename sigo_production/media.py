@@ -52,6 +52,13 @@ def timeline(clips, fps):
         yield Path(clip["source"]).resolve(strict=True), start, positive(clip["frames"])
 
 
+def supports_subtitle_burn():
+    filters = subprocess.check_output(["ffmpeg", "-hide_banner", "-filters"],
+                                      text=True, timeout=30)
+    return any(len(line.split()) >= 2 and line.split()[1] == "subtitles"
+               for line in filters.splitlines())
+
+
 def edit(out, clips, fps=24, width=640, height=360, narration=None, subtitles=None,
          gain_db=0, music=None, music_gain_db=-18, burn_subtitles=False):
     """Conform to the project clock before applying half-open frame ranges."""
@@ -100,6 +107,8 @@ def edit(out, clips, fps=24, width=640, height=360, narration=None, subtitles=No
         args.extend(["-i", Path(subtitles).resolve(strict=True)])
         mapping.extend(["-map", f"{n}:s:0", "-c:s", "mov_text"])
     if burn_subtitles:
+        if not supports_subtitle_burn():
+            raise RuntimeError("Caption burn-in requires FFmpeg with the subtitles (libass) filter")
         source = Path(subtitles).resolve(strict=True)
         if source.suffix.lower() != ".srt":
             raise ValueError("Burn-in requires an SRT file")
