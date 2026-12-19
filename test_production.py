@@ -826,3 +826,45 @@ class SemanticPlanningTests(Workspace):
         with self.assertRaisesRegex(ValueError, "outside narration"):
             aligned_beats(beats, captions, 60, 30)
 
+
+
+class SemanticWorkflowTests(Workspace):
+    def test_orchestration_and_failure(self):
+        from unittest.mock import patch
+        from sigo_production import workflow
+        calls = []
+        def tags(out, samples, model):
+            calls.append("vision")
+            out.write_text("[]")
+        def whisper(out, *args, **kwargs):
+            calls.append("whisper")
+            out.write_text("captions")
+        def plan(out, tags, beats, video_output, **kwargs):
+            calls.append("plan")
+            self.assertTrue(Path(tags).is_file())
+            self.assertTrue(Path(kwargs["alignment_srt"]).is_file())
+            out.write_text(json.dumps([dict(options=dict(clips=[]))]))
+        def edit(out, **kwargs):
+            calls.append("edit")
+            self.assertTrue(Path(kwargs["subtitles"]).is_file())
+            self.assertTrue(kwargs["burn_subtitles"])
+            out.write_bytes(b"fixture")
+        job = self.step("semantic_video", "final.mp4", samples=[], beats=[],
+                        narration="voice.wav", whisper_model="model")
+        with patch.object(workflow.media, "supports_subtitle_burn", return_value=True), \
+             patch.object(workflow.vision, "vision_tags", side_effect=tags), \
+             patch.object(workflow.adapters, "whisper", side_effect=whisper), \
+             patch.object(workflow.semantic, "semantic_plan", side_effect=plan), \
+             patch.object(workflow.media, "edit", side_effect=edit):
+            self.assertTrue(produce([job]))
+        self.assertEqual(calls, ["vision", "whisper", "plan", "edit"])
+        self.assertEqual(list(self.root.iterdir()), [self.root / "final.mp4"])
+        job["output"] = str(self.root / "failed.mp4")
+        with patch.object(workflow.media, "supports_subtitle_burn", return_value=True), \
+             patch.object(workflow.vision, "vision_tags", side_effect=ValueError("vision failed")), \
+             patch.object(workflow.media, "edit") as render:
+            with self.assertRaisesRegex(ValueError, "vision failed"):
+                produce([job])
+            render.assert_not_called()
+        self.assertFalse((self.root / "failed.mp4").exists())
+
