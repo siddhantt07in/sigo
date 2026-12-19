@@ -9,20 +9,56 @@ Run `sigo-produce examples/cut.json` after installing the project or `python -m 
 | Action | Output | Options |
 |---|---|---|
 | slate | MP4 | Required frames, optional six-digit RGB color, width, height and fps |
-| edit | MP4 | Required clips, optional width, height, fps, narration file, gain_db and subtitles file |
+| edit | MP4 | clips; optional width, height, fps, narration, gain_db, music, music_gain_db, subtitles, burn_subtitles |
+| script_plan | JSON | scenes, video_output; optional fps, width, height, narration, music, whisper_model, captions_output, burn_subtitles |
+| auto_editor | MP4 | source, threshold (default 0.04), margin (default 0.2 seconds) |
+| moviepy_overlay | MP4 | Timed image overlay using optional MoviePy |
+| pyav_frame | PNG | source, zero-based frame (default 0) |
 | otio | .otio | Same clips and fps as edit, picture track only |
 | inspect | JSON | source and optional SIGO checks using underscores, e.g. max_true_peak |
 | opencv | JSON | source and optional every (sample interval in frames, default 24) |
-| scenes | JSON | source, returns half-open scene ranges with PySceneDetect defaults |
+| scenes | JSON | source, threshold (default 27), min_scene_len (default 15); returns half-open scene ranges |
 | blender | MP4 | script for a trusted scene starting at frame 1, optional playback fps |
 | hyperframes | MP4 | project directory with index.html, optional fps and browser executable path |
 | remotion | MP4 | entry JS/JSX file, composition ID and optional browser executable path |
 | piper | WAV | model path and text |
 | whisper | SRT | source, local model directory and optional language code |
 
-Defaults are 640×360 with even dimensions and 24 integer fps for editing. Each clip has a local source, zero-based start (default 0) and positive frames. The editor converts the first picture stream to the project rate, trims and letterboxes it, then joins clips in order. For example, start 6 with frames 24 selects frames 6 through 29. Use square-pixel SDR sources. The editor discards source audio, pads or trims optional narration to picture length and embeds selectable MP4 text subtitles. Supply cues within the edit. OTIO uses absolute file URIs, so relink after moving media. It stores cuts, without embedding rendered effects or media. Review paths before sharing.
+Defaults are 640×360 with even dimensions and 24 integer fps for editing. Each clip has a local source, zero-based start (default 0) and positive frames. The editor converts the first picture stream to the project rate, trims and letterboxes it, then joins clips in order. For example, start 6 with frames 24 selects frames 6 through 29. Use square-pixel SDR sources. The editor discards source audio, pads or trims optional narration to picture length, optionally mixes a music bed, and embeds selectable MP4 text subtitles or burns SRT captions into the picture when requested. Burn-in requires FFmpeg with libass. Supply cues within the edit. OTIO uses absolute file URIs, so relink after moving media. It stores cuts, without embedding rendered effects or media. Review paths before sharing.
 
-The edit engine supports straight cuts on one picture track. It does not yet mix multiple audio tracks, import OTIO or provide interactive editing. Sampled brightness and Laplacian variance describe grayscale intensity and detail. They have no universal pass threshold. Always check detected cuts, transcription and loudness before delivery. The review timeouts described in README also apply to production inspection. Renderer subprocesses time out after 30 minutes.
+The edit engine supports straight cuts on one picture track. It supports narration plus a music bed, but does not yet provide arbitrary multitrack mixing, import OTIO or provide interactive editing. Sampled brightness and Laplacian variance describe grayscale intensity and detail. They have no universal pass threshold. Always check detected cuts, transcription and loudness before delivery. The review timeouts described in README also apply to production inspection. Renderer subprocesses time out after 30 minutes.
+
+## Offline automatic captions
+
+Create a planning job such as the following, substituting existing local files and a local Faster Whisper model directory. Use unused output paths.
+
+```json
+[
+  {
+    "action": "script_plan",
+    "output": "build/plan.json",
+    "options": {
+      "scenes": [{"text": "Opening", "source": "footage.mp4", "frames": 240}],
+      "video_output": "build/final.mp4",
+      "narration": "voice.wav",
+      "whisper_model": "models/whisper",
+      "captions_output": "build/captions.srt",
+      "burn_subtitles": true
+    }
+  }
+]
+```
+
+Save as `caption-job.json`, then run:
+
+```sh
+python -m sigo_production caption-job.json
+python -m sigo_production build/plan.json
+```
+
+The second command transcribes narration locally, then renders the edit with the resulting SRT. The planner defaults to 1080×1920 at 24 fps. Set burn_subtitles to false for selectable captions. Scene text is planning metadata, not synthesized speech. The footage must cover the requested frame ranges. Review transcription timing and text before delivery.
+
+The automatic caption integration test passed on Windows with a local Whisper model. Core planning tests run across Windows, Linux and macOS; the full Whisper integration is not qualified across all three. macOS burn-in requires a compatible FFmpeg build and remains unqualified. The full showcase is a separate opt-in test.
 
 ## Write an adapter
 
