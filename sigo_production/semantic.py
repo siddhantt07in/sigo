@@ -15,11 +15,54 @@ def tokens(text):
     return set(re.findall(r"[a-z0-9]+", text.lower())) - STOP
 
 
-def semantic_plan(out, tags, beats, video_output, fps=24, **options):
+def aligned_beats(beats, captions, total, fps):
+    def words(text):
+        return re.findall(r"[a-z0-9]+", text.lower())
+
+    def millis(value):
+        h, m, s, ms = map(int, re.split("[:,]", value))
+        if m >= 60 or s >= 60:
+            raise ValueError("Invalid caption timestamp")
+        return ((h*60+m)*60+s)*1000+ms
+
+    observed = []
+    previous = 0
+    for block in re.split(r"\n\s*\n", Path(captions).read_text(encoding="utf-8-sig").strip()):
+        lines = block.splitlines()
+        if len(lines) != 3 or not lines[0].isdigit():
+            raise ValueError("Expected word-level SRT")
+        match = re.fullmatch(r"(\d{2,}:\d{2}:\d{2},\d{3}) --> (\d{2,}:\d{2}:\d{2},\d{3})", lines[1])
+        if not match:
+            raise ValueError("Invalid caption timing")
+        start, end = map(millis, match.groups())
+        if start < previous or end <= start or end*fps > total*1000+1000:
+            raise ValueError("Caption timing outside narration or overlapping")
+        previous = end
+        observed.extend((word, start) for word in words(lines[2]))
+    expected = [words(beat["text"]) for beat in beats]
+    if any(not group for group in expected) or [w for group in expected for w in group] != [w for w, _ in observed]:
+        raise ValueError("Narration transcript does not match script")
+    offset = 0
+    boundaries = [0]
+    for group in expected[:-1]:
+        offset += len(group)
+        boundaries.append(round(Fraction(observed[offset][1]*fps, 1000)))
+    boundaries.append(total)
+    return [dict(beat, frames=positive(end-start))
+            for beat, start, end in zip(beats, boundaries, boundaries[1:])]
+
+
+def semantic_plan(out, tags, beats, video_output, fps=24, alignment_srt=None, **options):
     positive(fps)
     records = json.loads(Path(tags).read_text(encoding="utf-8"))
     if not isinstance(beats, list) or not beats:
         raise ValueError("Expected script beats")
+    if alignment_srt is not None:
+        if not options.get("narration") or any("frames" in beat for beat in beats):
+            raise ValueError("Alignment requires narration WAV and automatic beat durations")
+        with wave.open(str(options["narration"]), "rb") as audio:
+            total = round(Fraction(audio.getnframes()*fps, audio.getframerate()))
+        beats = aligned_beats(beats, alignment_srt, total, fps)
     if any("frames" not in beat for beat in beats):
         if any("frames" in beat for beat in beats) or not options.get("narration"):
             raise ValueError("Provide all beat frames or a narration WAV")
