@@ -570,6 +570,54 @@ class AutomaticCaptionIntegration(Workspace):
 
 @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg required")
 class StyledCaptionIntegration(Workspace):
+
+    def test_portrait_caption_boundaries(self):
+        import subprocess
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from sigo_production.media import supports_subtitle_burn
+
+        if not supports_subtitle_burn():
+            self.skipTest("FFmpeg libass unavailable")
+
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "black.mp4"
+            captions = root / "captions.srt"
+            output = root / "portrait.mp4"
+
+            words = ["communicate", "sensations", "movements",
+                     "WWWWWWWWWWWW", "Hi"]
+
+            captions.write_text("\n\n".join(
+                f"{i+1}\n00:00:0{i},000 --> 00:00:0{i+1},000\n{word}"
+                for i, word in enumerate(words)
+            ) + "\n", encoding="utf-8")
+
+            self.assertTrue(produce([
+                dict(action="slate", output=str(source),
+                     options=dict(frames=120, fps=24,
+                                  width=360, height=640, color="000000")),
+                dict(action="edit", output=str(output),
+                     options=dict(clips=[dict(source=str(source), frames=120)],
+                                  fps=24, width=360, height=640,
+                                  subtitles=str(captions),
+                                  burn_subtitles=True,
+                                  caption_style="shorts",
+                                  caption_animation="pop"))
+            ]))
+
+            for i, word in enumerate(words):
+                pixels = subprocess.check_output([
+                    "ffmpeg", "-v", "error", "-ss", str(i+0.5),
+                    "-i", str(output), "-frames:v", "1",
+                    "-pix_fmt", "gray", "-f", "rawvideo", "-"
+                ])
+                self.assertEqual(len(pixels), 360*640)
+                xs = [j % 360 for j, v in enumerate(pixels) if v > 150]
+                self.assertTrue(xs, word)
+                self.assertGreaterEqual(min(xs), 28, word)
+                self.assertLess(max(xs), 332, word)
     def test_style_validation(self):
         from sigo_production.media import caption_force_style
         self.assertEqual(caption_force_style(dict(color="FF0000", bold=True)),
