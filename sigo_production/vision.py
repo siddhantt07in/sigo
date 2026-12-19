@@ -45,6 +45,12 @@ def vision_tags(out, samples, model="qwen3.5:4b"):
         description = result.get("response")
         if not isinstance(description, str) or not description.strip():
             raise ValueError("Empty vision response")
-        records.append(dict(source=str(source), frame=index, model=model,
-                            description=description.strip()))
+        record = dict(source=str(source), frame=index, model=model,
+                      description=description.strip())
+        if "scene_start" in sample or "scene_end" in sample:
+            a, b = sample["scene_start"], sample["scene_end"]
+            if type(a) is not int or type(b) is not int or not 0 <= a <= index < b:
+                raise ValueError("Invalid scene boundaries")
+            record.update(scene_start=a, scene_end=b)
+        records.append(record)
     out.write_text(json.dumps(records, indent=2, ensure_ascii=False), encoding="utf-8")
