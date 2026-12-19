@@ -777,3 +777,52 @@ class IntelligentEditingIntegration(Workspace):
         self.assertEqual(len(plan[-1]["options"]["clips"]), 1)
         self.assertTrue(produce(plan))
 
+
+
+class SemanticPlanningTests(Workspace):
+    def test_automatic_matching_and_duration(self):
+        import wave
+        sources = [self.root / name for name in ("moon.mp4", "rock.mp4", "neuron.mp4")]
+        for source in sources:
+            source.write_bytes(b"fixture")
+        tags = self.root / "tags.json"
+        tags.write_text(json.dumps([
+            dict(source=str(source), frame=10, description=description)
+            for source, description in zip(sources, ("moon craters", "rocks desert landscape", "neuron axon"))
+        ]), encoding="utf-8")
+        voice = self.root / "voice.wav"
+        with wave.open(str(voice), "wb") as audio:
+            audio.setnchannels(1)
+            audio.setsampwidth(2)
+            audio.setframerate(8000)
+            audio.writeframes(b"\x00\x00" * 24000)
+        options = dict(tags=str(tags), beats=[dict(text=t) for t in
+            ("The moon has craters.", "Rocks cover the desert landscape.", "A neuron has an axon.")],
+            narration=str(voice), video_output=str(self.root / "out.mp4"), fps=30)
+        self.assertTrue(produce([self.step("semantic_plan", "plan.json", **options)]))
+        clips = json.loads((self.root / "plan.json").read_text())[-1]["options"]["clips"]
+        self.assertEqual([Path(c["source"]) for c in clips], [p.resolve() for p in sources])
+        self.assertEqual(sum(c["frames"] for c in clips), 90)
+        options["beats"] = [dict(text="An elephant eats grass.")]
+        with self.assertRaisesRegex(ValueError, "No unused matching footage"):
+            produce([self.step("semantic_plan", "bad.json", **options)])
+        self.assertFalse((self.root / "bad.json").exists())
+
+
+
+    def test_speech_alignment(self):
+        from sigo_production.semantic import aligned_beats
+        captions = self.root / "words.srt"
+        cues = "1\n00:00:00,100 --> 00:00:00,500\nMoon\n\n2\n00:00:01,200 --> 00:00:01,800\nRocks\n"
+        captions.write_text(cues, encoding="utf-8")
+        beats = [dict(text="Moon"), dict(text="Rocks")]
+        self.assertEqual([b["frames"] for b in aligned_beats(beats, captions, 60, 30)], [36, 24])
+        with self.assertRaisesRegex(ValueError, "transcript does not match"):
+            aligned_beats([dict(text="Moon"), dict(text="Ocean")], captions, 60, 30)
+        captions.write_text(cues.replace("00:00:01,200", "00:00:00,400"), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "overlapping"):
+            aligned_beats(beats, captions, 60, 30)
+        captions.write_text(cues.replace("00:00:01,800", "00:00:03,000"), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "outside narration"):
+            aligned_beats(beats, captions, 60, 30)
+
