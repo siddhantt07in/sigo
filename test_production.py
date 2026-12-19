@@ -558,3 +558,39 @@ class StyledCaptionIntegration(Workspace):
             produce([self.step("edit", "invalid.mp4", clips=clips,
                 subtitles=str(captions), caption_style=style)])
         self.assertFalse((self.root / "invalid.mp4").exists())
+
+
+    def test_presets(self):
+        from sigo_production.media import caption_force_style
+        self.assertIn("Bold=-1", caption_force_style("shorts"))
+        self.assertIn("PrimaryColour=&H0000FFFF", caption_force_style("highlight"))
+        self.assertIn("Bold=0", caption_force_style("minimal"))
+        with self.assertRaises(ValueError):
+            caption_force_style("unknown")
+        if not supports_subtitle_burn():
+            self.skipTest("FFmpeg subtitles filter required")
+        source = self.root / "black.mp4"
+        captions = self.root / "caption.srt"
+        captions.write_text("1\n00:00:00,000 --> 00:00:01,000\nSIGO\n", encoding="utf-8")
+        self.assertTrue(produce([self.step("slate", source, frames=24, color="000000")]))
+        clips = [dict(source=str(source), frames=24)]
+        results = {}
+        for preset in ("shorts", "highlight", "minimal"):
+            name = preset + ".mp4"
+            self.assertTrue(produce([self.step("edit", name, clips=clips,
+                subtitles=str(captions), burn_subtitles=True, caption_style=preset)]))
+            pixels = subprocess.check_output(["ffmpeg", "-v", "error", "-ss", "0.5",
+                "-i", str(self.root / name), "-frames:v", "1", "-pix_fmt", "rgb24",
+                "-f", "rawvideo", "-"], timeout=30)
+            self.assertEqual(len(pixels), 640 * 360 * 3)
+            bright = [i // 3 for i in range(0, len(pixels), 3)
+                      if pixels[i] > 150 and pixels[i+1] > 150]
+            self.assertGreater(len(bright), 100)
+            rows = [i // 640 for i in bright]
+            if preset == "highlight":
+                self.assertTrue(all(90 <= y < 270 for y in rows))
+                self.assertGreater(sum(pixels[i*3+2] < 80 for i in bright), 100)
+            else:
+                self.assertGreater(sum(rows) / len(rows), 180)
+            results[preset] = pixels
+        self.assertNotEqual(results["shorts"], results["minimal"])
