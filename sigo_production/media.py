@@ -85,6 +85,10 @@ def caption_force_style(style):
                 "margin_v": ("MarginV", 0, 200), "alignment": ("Alignment", 1, 9)}[key]
             if type(value) is not int or not low <= value <= high:
                 raise ValueError(f"Invalid caption {key}")
+            # libass force_style uses legacy SSA alignment values, not ASS keypad values.
+            if key == "alignment":
+                value = {1: 1, 2: 2, 3: 3, 4: 9, 5: 10, 6: 11,
+                         7: 5, 8: 6, 9: 7}[value]
             fields.append(f"{name}={value}")
         else:
             raise ValueError(f"Unknown caption style field: {key}")
