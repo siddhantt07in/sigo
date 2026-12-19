@@ -11,7 +11,7 @@ from . import adapters, media, planner
 def builtins():
     return {
         "script_plan": planner.script_plan, "slate": media.slate, "edit": media.edit, "inspect": media.inspect,
-        "moviepy_overlay": adapters.moviepy_overlay, "auto_editor": adapters.auto_editor, "otio": media.otio, "opencv": adapters.opencv, "scenes": adapters.scenes,
+        "pyav_frame": adapters.pyav_frame, "moviepy_overlay": adapters.moviepy_overlay, "auto_editor": adapters.auto_editor, "otio": media.otio, "opencv": adapters.opencv, "scenes": adapters.scenes,
         "blender": adapters.blender, "hyperframes": adapters.hyperframes,
         "remotion": adapters.remotion, "piper": adapters.piper, "whisper": adapters.whisper,
     }
