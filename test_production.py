@@ -749,3 +749,31 @@ class IntelligentEditingIntegration(Workspace):
             produce([self.step("select_plan", "bad.json", **options)])
         self.assertFalse((self.root / "bad.json").exists())
 
+
+
+    def test_duplicate_and_duration_cap(self):
+        import importlib.util
+        if not all(importlib.util.find_spec(m) for m in ("cv2", "scenedetect")):
+            self.skipTest("Optional scene analysis dependencies required")
+        good = self.root / "original.mp4"
+        duplicate = self.root / "duplicate.mp4"
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i",
+                        "testsrc2=size=320x180:rate=24:duration=2",
+                        "-pix_fmt", "yuv420p", str(good)], check=True, timeout=30)
+        shutil.copyfile(good, duplicate)
+        options = dict(sources=[str(good), str(duplicate)],
+                       video_output=str(self.root / "result.mp4"),
+                       target_frames=24, max_shot_frames=12, width=320, height=180)
+        self.assertTrue(produce([self.step("select_plan", "baseline.json", **options)]))
+        clips = json.loads((self.root / "baseline.json").read_text())[-1]["options"]["clips"]
+        self.assertEqual([c["frames"] for c in clips], [12, 12])
+        options["duplicate_distance"] = 8
+        with self.assertRaisesRegex(ValueError, "Insufficient qualified footage"):
+            produce([self.step("select_plan", "rejected.json", **options)])
+        self.assertFalse((self.root / "rejected.json").exists())
+        options["target_frames"] = 12
+        self.assertTrue(produce([self.step("select_plan", "unique.json", **options)]))
+        plan = json.loads((self.root / "unique.json").read_text())
+        self.assertEqual(len(plan[-1]["options"]["clips"]), 1)
+        self.assertTrue(produce(plan))
+
