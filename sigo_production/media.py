@@ -108,12 +108,16 @@ def caption_force_style(style):
 
 
 def edit(out, clips, fps=24, width=640, height=360, narration=None, subtitles=None,
-         gain_db=0, music=None, music_gain_db=-18, burn_subtitles=False, caption_style=None):
+         gain_db=0, music=None, music_gain_db=-18, burn_subtitles=False, caption_style=None, caption_animation=None):
     """Conform to the project clock before applying half-open frame ranges."""
     if type(burn_subtitles) is not bool or (burn_subtitles and not subtitles):
         raise ValueError("Burn-in requires a subtitle file and boolean option")
     if caption_style is not None and not burn_subtitles:
         raise ValueError("Caption style requires burn-in")
+    if caption_animation not in (None, "pop", "fade"):
+        raise ValueError("Unknown caption animation")
+    if caption_animation is not None and not burn_subtitles:
+        raise ValueError("Caption animation requires burn-in")
     style = caption_force_style(caption_style) if caption_style is not None else ""
     dims = size(width, height)
     args, filters, labels = [], [], []
@@ -165,9 +169,36 @@ def edit(out, clips, fps=24, width=640, height=360, narration=None, subtitles=No
             raise ValueError("Burn-in requires an SRT file")
         # Use a fixed relative filename to avoid FFmpeg filter path escaping.
         with TemporaryDirectory() as tmp:
-            shutil.copyfile(source, Path(tmp) / "captions.srt")
+            target = Path(tmp) / "captions.srt"
+            if caption_animation is None:
+                shutil.copyfile(source, target)
+            else:
+                import re
+                content = source.read_text(encoding="utf-8-sig")
+                tag = (r"{\fscx75\fscy75\t(0,120,\fscx100\fscy100)}"
+                       if caption_animation == "pop" else r"{\fad(100,100)}")
+                # Reject existing override markup in animated input.
+                if "{" in content or "}" in content or "\\" in content or "<" in content:
+                    raise ValueError("Animated captions require plain SRT text")
+                blocks = re.split(r"\n\s*\n", content.strip())
+                events = []
+                def timestamp(value):
+                    h, m, s, ms = map(int, re.split("[:,]", value.strip()))
+                    return f"{h}:{m:02d}:{s:02d}.{ms // 10:02d}"
+                for i, block in enumerate(blocks):
+                    lines = block.splitlines()
+                    if len(lines) < 3 or not lines[0].isdigit() or "-->" not in lines[1]:
+                        raise ValueError("Invalid SRT cue")
+                    start, end = map(timestamp, lines[1].split("-->"))
+                    events.append(f"Dialogue: 0,{start},{end},Default,,0,0,0,," + tag + r"\N".join(lines[2:]))
+                target = Path(tmp) / "captions.ass"
+                header = ("[Script Info]\nScriptType: v4.00+\nPlayResX: 384\nPlayResY: 288\n"
+                          "[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n"
+                          "Style: Default,Arial,20,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,2,0,2,10,10,10,1\n"
+                          "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n")
+                target.write_text(header + "\n".join(events) + "\n", encoding="utf-8")
             override = f":force_style='{style}'" if style else ""
-            filters.append(f"[cut]subtitles=filename=captions.srt{override}[captioned]")
+            filters.append(f"[cut]subtitles=filename={target.name}{override}[captioned]")
             mapping[1] = "[captioned]"
             encode(out.resolve(), *args, "-filter_complex", ";".join(filters),
                    *mapping, "-t", total / fps, "-r", fps, cwd=tmp)
