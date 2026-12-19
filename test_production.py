@@ -442,6 +442,9 @@ class AutomaticCaptionPlanTests(Workspace):
         self.assertEqual(steps[0]["options"]["source"], str(voice.resolve(strict=True)))
         self.assertEqual(steps[1]["options"]["subtitles"], steps[0]["output"])
         self.assertTrue(steps[1]["options"]["burn_subtitles"])
+        style = dict(color="FFFF00", bold=True, alignment=5)
+        self.assertTrue(produce([self.step("script_plan", "styled.json", **dict(options, caption_style=style))]))
+        self.assertEqual(json.loads((self.root / "styled.json").read_text())[1]["options"]["caption_style"], style)
         self.assertFalse(steps[0]["options"]["word_level"])
         self.assertTrue(produce([self.step("script_plan", "words.json", **dict(options, word_level=True))]))
         self.assertTrue(json.loads((self.root / "words.json").read_text())[0]["options"]["word_level"])
@@ -518,3 +521,38 @@ class AutomaticCaptionIntegration(Workspace):
             self.assertEqual(len(word.split()), 1)
             words.append(word.lower())
         self.assertIn("this is a video production test", " ".join(words))
+
+
+@unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg required")
+class StyledCaptionIntegration(Workspace):
+    def test_style_validation(self):
+        from sigo_production.media import caption_force_style
+        self.assertEqual(caption_force_style(dict(color="FF0000", bold=True)),
+                         "PrimaryColour=&H000000FF,Bold=-1")
+        for style in ({"font": "Arial':x"}, {"font_size": True}, {"alignment": 10},
+                      {"color": "red"}, {"unknown": 1}):
+            with self.assertRaises(ValueError):
+                caption_force_style(style)
+
+    def test_render_style(self):
+        if not supports_subtitle_burn():
+            self.skipTest("FFmpeg subtitles filter required")
+        source = self.root / "black.mp4"
+        captions = self.root / "caption.srt"
+        captions.write_text("1\n00:00:00,000 --> 00:00:01,000\nSIGO\n", encoding="utf-8")
+        self.assertTrue(produce([self.step("slate", source, frames=24, color="000000")]))
+        clips = [dict(source=str(source), frames=24)]
+        style = dict(color="FF0000", font_size=40, bold=True, alignment=5, outline=0, shadow=0)
+        self.assertTrue(produce([self.step("edit", "styled.mp4", clips=clips,
+            subtitles=str(captions), burn_subtitles=True, caption_style=style)]))
+        pixels = subprocess.check_output(["ffmpeg", "-v", "error", "-ss", "0.5",
+            "-i", str(self.root / "styled.mp4"), "-frames:v", "1",
+            "-pix_fmt", "rgb24", "-f", "rawvideo", "-"], timeout=30)
+        red = [i // 3 for i in range(0, len(pixels), 3)
+               if pixels[i] > 150 and pixels[i+1] < 80 and pixels[i+2] < 80]
+        self.assertGreater(len(red), 100)
+        self.assertTrue(all(90 <= i // 640 < 270 for i in red))
+        with self.assertRaises(ValueError):
+            produce([self.step("edit", "invalid.mp4", clips=clips,
+                subtitles=str(captions), caption_style=style)])
+        self.assertFalse((self.root / "invalid.mp4").exists())
