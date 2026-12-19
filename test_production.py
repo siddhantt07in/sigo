@@ -808,3 +808,21 @@ class SemanticPlanningTests(Workspace):
             produce([self.step("semantic_plan", "bad.json", **options)])
         self.assertFalse((self.root / "bad.json").exists())
 
+
+
+    def test_speech_alignment(self):
+        from sigo_production.semantic import aligned_beats
+        captions = self.root / "words.srt"
+        cues = "1\n00:00:00,100 --> 00:00:00,500\nMoon\n\n2\n00:00:01,200 --> 00:00:01,800\nRocks\n"
+        captions.write_text(cues, encoding="utf-8")
+        beats = [dict(text="Moon"), dict(text="Rocks")]
+        self.assertEqual([b["frames"] for b in aligned_beats(beats, captions, 60, 30)], [36, 24])
+        with self.assertRaisesRegex(ValueError, "transcript does not match"):
+            aligned_beats([dict(text="Moon"), dict(text="Ocean")], captions, 60, 30)
+        captions.write_text(cues.replace("00:00:01,200", "00:00:00,400"), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "overlapping"):
+            aligned_beats(beats, captions, 60, 30)
+        captions.write_text(cues.replace("00:00:01,800", "00:00:03,000"), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "outside narration"):
+            aligned_beats(beats, captions, 60, 30)
+
