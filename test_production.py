@@ -912,3 +912,35 @@ class VisionCacheTests(unittest.TestCase):
                 cached_description(dict(payload, model="gemma3:4b"), cache)
                 self.assertEqual(call.call_count, 3)
 
+
+    def test_fallback(self):
+        import json
+        import importlib.util
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from sigo_production.vision import vision_tags
+        if importlib.util.find_spec("cv2") is None:
+            self.skipTest("Requires OpenCV")
+        import cv2
+        import numpy as np
+        with TemporaryDirectory() as d:
+            root = Path(d)
+            source = root / "source.png"
+            cv2.imwrite(str(source), np.zeros((32, 32, 3), dtype=np.uint8))
+            samples = [dict(source=str(source), frame=0)]
+            models = []
+            def fake(payload, cache):
+                models.append(payload["model"])
+                if payload["model"] == "qwen3.5:4b":
+                    raise OSError("Simulated primary failure")
+                self.assertNotIn("think", payload)
+                return "fallback description"
+            with patch("sigo_production.vision.cached_description", side_effect=fake):
+                vision_tags(root / "tags.json", samples, fallback=True)
+                self.assertEqual(models, ["qwen3.5:4b", "gemma3:4b"])
+                self.assertEqual(json.loads((root / "tags.json").read_text())[0]["model"], "gemma3:4b")
+                with self.assertRaises(OSError):
+                    vision_tags(root / "bad.json", samples)
+                self.assertFalse((root / "bad.json").exists())
+
