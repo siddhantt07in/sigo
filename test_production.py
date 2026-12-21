@@ -893,3 +893,22 @@ class FootageDiscoveryTests(unittest.TestCase):
                 semantic_plan(root / "bad.json", tags,
                     [dict(text="Moon craters", frames=51)],
                     str(root / "bad.mp4"), fps=30)
+
+
+class VisionCacheTests(unittest.TestCase):
+    def test_cache_reuse_and_invalidation(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from sigo_production.vision import cached_description
+        with TemporaryDirectory() as d:
+            cache = Path(d) / "cache.sqlite"
+            payload = dict(model="qwen3.5:4b", images=["first"])
+            with patch("sigo_production.vision.describe", return_value="moon") as call:
+                self.assertEqual(cached_description(payload, cache), "moon")
+                self.assertEqual(cached_description(payload, cache), "moon")
+                self.assertEqual(call.call_count, 1)
+                cached_description(dict(payload, images=["changed"]), cache)
+                cached_description(dict(payload, model="gemma3:4b"), cache)
+                self.assertEqual(call.call_count, 3)
+
